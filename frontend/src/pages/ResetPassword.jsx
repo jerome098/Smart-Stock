@@ -66,7 +66,7 @@ export default function ResetPassword() {
                     <div className="auth-aside-copy">
                         <h2>Set a new password.</h2>
                         <p>
-                            Choose a password with at least 16 characters, uppercase and lowercase letters, a special symbol, and a number.
+                            Choose a password with at least 8 characters, uppercase and lowercase letters, a special symbol, and a number.
                         </p>
                     </div>
 
@@ -107,7 +107,7 @@ export default function ResetPassword() {
                                     <input
                                         type={showPassword ? 'text' : 'password'}
                                         required
-                                        minLength={16}
+                                        minLength={8}
                                         maxLength={30}
                                         autoComplete="new-password"
                                         autoFocus
@@ -147,7 +147,7 @@ export default function ResetPassword() {
                                     <input
                                         type={showConfirm ? 'text' : 'password'}
                                         required
-                                        minLength={16}
+                                        minLength={8}
                                         maxLength={30}
                                         autoComplete="new-password"
                                         placeholder="******"

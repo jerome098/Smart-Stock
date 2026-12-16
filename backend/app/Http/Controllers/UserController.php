@@ -341,7 +341,7 @@ class UserController extends Controller
             'username' => ['required', 'string', 'min:3', 'max:255', 'regex:/^[A-Za-z0-9]+$/', Rule::unique('users', 'username')],
             'email'    => ['required', 'email', 'max:255', 'regex:/^[^@\s]+@gmail\.com$/i', Rule::unique('users', 'email')],
             'role'     => ['required', Rule::in(self::ROLES)],
-            'password' => ['nullable', 'string', 'min:6', 'max:30', 'confirmed'],
+            'password' => ['nullable', 'string', 'min:8', 'max:30', 'confirmed'],
         ], [
             'name.regex' => 'Full name may only contain letters and spaces.',
             'username.regex' => 'Username may only contain letters and numbers, no special characters.',

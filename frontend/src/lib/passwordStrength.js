@@ -48,7 +48,7 @@ export function evaluatePassword(password = '') {
 
 export function evaluatePasswordRequirements(password = '') {
     const rules = [
-        { key: 'length', label: '16+ characters', met: password.length >= 16 },
+        { key: 'length', label: '8+ characters', met: password.length >= 8 },
         { key: 'uppercase', label: 'Uppercase letter', met: /[A-Z]/.test(password) },
         { key: 'lowercase', label: 'Lowercase letter', met: /[a-z]/.test(password) },
         { key: 'symbol', label: 'Special symbol', met: /[^A-Za-z0-9]/.test(password) },
