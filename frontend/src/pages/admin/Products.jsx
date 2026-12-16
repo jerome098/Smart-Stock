@@ -2972,10 +2972,17 @@ export default function Products() {
                                     <span className={`pill ${detailState.className}`}>{detailState.label}</span>
                                 </dd>
                             </div>
-                            {viewingProduct.last_supplier_name && (
+                            {(viewingProduct.last_supplier_name || viewingProduct.last_supplier_active === false) && (
                                 <div className="activity-detail-item detail-grid-full">
                                     <dt>Supplier</dt>
-                                    <dd>{viewingProduct.last_supplier_name}</dd>
+                                    <dd>
+                                        {viewingProduct.last_supplier_active === false ? (
+                                            <span>
+                                                {viewingProduct.last_supplier_name ? `${viewingProduct.last_supplier_name} ` : ''}
+                                                <span className="pill pill-muted">Inactive</span>
+                                            </span>
+                                        ) : viewingProduct.last_supplier_name}
+                                    </dd>
                                 </div>
                             )}
                         </dl>

@@ -891,7 +891,9 @@ public function getProducts(Request $request): JsonResponse
             'product_id' => ['required', 'integer'],
             'reason' => ['required', 'string', 'in:damaged,lost,internal_transfer,correction'],
             'reason_note' => ['nullable', 'string', 'max:255'],
-            'delta' => ['required', 'integer', 'not_in:0'],
+            'delta' => ['required', 'integer', 'min:1'],
+        ], [
+            'delta.min' => 'Quantity must be at least 1.',
         ]);
 
         $product = Product::find($validated['product_id']);
@@ -900,7 +902,8 @@ public function getProducts(Request $request): JsonResponse
             return response()->json(['message' => 'Product not found.'], 404);
         }
 
-        $delta = (int) $validated['delta'];
+        // Backend applies the negative sign so the UI only accepts positive quantities.
+        $delta = -abs((int) $validated['delta']);
         $stockBefore = (int) $product->current_stock;
         $stockAfter = $stockBefore + $delta;
         $adjustment = null;
