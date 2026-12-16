@@ -589,7 +589,7 @@ class DashboardController extends Controller
             $parts[] = now()->format('Y-m-d_His');
         }
 
-        $filename = implode('-', $parts) . '.csv';
+        $filename = implode('-', $parts) . '.xls';
 
         // Audit the export (Transactions page feed): who downloaded the sales
         // report, with which filters and how many rows. Best-effort — a logging
@@ -603,72 +603,121 @@ class DashboardController extends Controller
         ]));
 
         $headers = [
-            'Content-Type'        => 'text/csv; charset=UTF-8',
+            'Content-Type'        => 'application/vnd.ms-excel; charset=UTF-8',
             'Content-Disposition' => 'attachment; filename="' . $filename . '"',
         ];
 
-        $callback = function () use ($sales, $search, $cashierId, $channel, $dateFrom, $dateTo) {
-            $out = fopen('php://output', 'w');
-            // BOM so Excel opens UTF-8 correctly.
-            fwrite($out, "\xEF\xBB\xBF");
-
-            // Summary header block.
-            fputcsv($out, ['Smart-Stock Transaction Summary']);
-            fputcsv($out, ['Exported at', now()->format('M d, Y g:i A')]);
-            fputcsv($out, ['Filters', 'search=' . ($search !== '' ? $search : '—')
-                . ' | cashier_id=' . ($cashierId ?: 'all')
-                . ' | channel=' . ($channel ?: 'all')
-                . ' | from=' . ($dateFrom ?: '—')
-                . ' | to=' . ($dateTo ?: '—')]);
-            fputcsv($out, ['Total transactions', $sales->count()]);
-            fputcsv($out, ['Grand total', number_format((float) $sales->sum('total_amount'), 2, '.', '')]);
-            fputcsv($out, []); // blank line
-
-            // Detail header.
-            fputcsv($out, [
-                'Receipt No', 'Date', 'Channel', 'Cashier Name', 'Cashier Email',
+        $callback = function () use ($sales, $search, $channel, $dateFrom, $dateTo) {
+            $detailHeaders = [
+                'Receipt No', 'Date', 'Channel', 'Cashier Name',
                 'Product', 'SKU', 'Qty', 'Unit Price', 'Line Total',
                 'Sale Total', 'Payment', 'Change',
-            ]);
+            ];
+            $numericCols = [6, 7, 8, 9, 10, 11];
+            $intCols = [6];
 
+            $detailRows = [];
             foreach ($sales as $sale) {
                 $receiptNo = 'SS-' . str_pad((string) $sale->id, 6, '0', STR_PAD_LEFT);
                 $date = $sale->created_at->format('Y-m-d H:i:s');
                 $channelLabel = ($sale->channel ?? 'cashier') === 'admin' ? 'Admin POS' : 'Cashier POS';
                 $cashierName = $sale->cashier?->name ?? '—';
-                $cashierEmail = $sale->cashier?->email ?? '—';
 
                 if ($sale->items->isEmpty()) {
-                    fputcsv($out, [
-                        $receiptNo, $date, $channelLabel, $cashierName, $cashierEmail,
-                        '—', '—', 0, '0.00', '0.00',
-                        number_format((float) $sale->total_amount, 2, '.', ''),
-                        number_format((float) $sale->payment_amount, 2, '.', ''),
-                        number_format((float) $sale->change_amount, 2, '.', ''),
-                    ]);
+                    $detailRows[] = [
+                        $receiptNo, $date, $channelLabel, $cashierName,
+                        '—', '—', 0, 0.0, 0.0,
+                        (float) $sale->total_amount,
+                        (float) $sale->payment_amount,
+                        (float) $sale->change_amount,
+                    ];
                     continue;
                 }
 
                 foreach ($sale->items as $it) {
-                    fputcsv($out, [
+                    $detailRows[] = [
                         $receiptNo,
                         $date,
                         $channelLabel,
                         $cashierName,
-                        $cashierEmail,
                         $it->product?->name ?? '—',
                         $it->product?->sku ?? '—',
                         (int) $it->quantity,
-                        number_format((float) $it->unit_price, 2, '.', ''),
-                        number_format((float) $it->line_total, 2, '.', ''),
-                        number_format((float) $sale->total_amount, 2, '.', ''),
-                        number_format((float) $sale->payment_amount, 2, '.', ''),
-                        number_format((float) $sale->change_amount, 2, '.', ''),
-                    ]);
+                        (float) $it->unit_price,
+                        (float) $it->line_total,
+                        (float) $sale->total_amount,
+                        (float) $sale->payment_amount,
+                        (float) $sale->change_amount,
+                    ];
                 }
             }
 
-            fclose($out);
+            $colWidths = [];
+            foreach ($detailHeaders as $idx => $header) {
+                $maxLen = strlen($header);
+                foreach ($detailRows as $row) {
+                    $val = $row[$idx] ?? '';
+                    $len = is_float($val) ? strlen(number_format($val, 2)) : strlen((string) $val);
+                    if ($len > $maxLen) {
+                        $maxLen = $len;
+                    }
+                }
+                $colWidths[$idx] = min(260, max(75, (int) round($maxLen * 7.5 + 22)));
+            }
+            $colWidths[0] = max($colWidths[0], 115);
+            $colWidths[1] = max($colWidths[1], 135);
+
+            $esc = static fn ($v): string => htmlspecialchars((string) $v, ENT_XML1 | ENT_QUOTES, 'UTF-8');
+            $filterText = 'search=' . ($search !== '' ? $search : '—')
+                . ' | channel=' . ($channel ?: 'all')
+                . ' | from=' . ($dateFrom ?: '—')
+                . ' | to=' . ($dateTo ?: '—');
+
+            echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
+            echo '<?mso-application progid="Excel.Sheet"?>' . "\n";
+            echo '<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"'
+                . ' xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">' . "\n";
+            echo '<Styles>'
+                . '<Style ss:ID="Title"><Font ss:Bold="1" ss:Size="12"/></Style>'
+                . '<Style ss:ID="Label"><Font ss:Bold="1"/></Style>'
+                . '<Style ss:ID="Header"><Font ss:Bold="1"/><Interior ss:Color="#EEF2F7" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style>'
+                . '<Style ss:ID="Currency"><NumberFormat ss:Format="#,##0.00"/></Style>'
+                . '<Style ss:ID="Int"><NumberFormat ss:Format="#,##0"/></Style>'
+                . '</Styles>' . "\n";
+            echo '<Worksheet ss:Name="Transactions"><Table>' . "\n";
+
+            foreach ($colWidths as $w) {
+                echo '<Column ss:AutoFitWidth="0" ss:Width="' . $w . '"/>' . "\n";
+            }
+
+            echo '<Row><Cell ss:StyleID="Title"><Data ss:Type="String">Smart-Stock Transaction Summary</Data></Cell></Row>' . "\n";
+            echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Exported at</Data></Cell><Cell><Data ss:Type="String">' . $esc(now()->format('M d, Y g:i A')) . '</Data></Cell></Row>' . "\n";
+            echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Filters</Data></Cell><Cell><Data ss:Type="String">' . $esc($filterText) . '</Data></Cell></Row>' . "\n";
+            echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Total transactions</Data></Cell><Cell ss:StyleID="Int"><Data ss:Type="Number">' . $sales->count() . '</Data></Cell></Row>' . "\n";
+            echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Grand total</Data></Cell><Cell ss:StyleID="Currency"><Data ss:Type="Number">' . number_format((float) $sales->sum('total_amount'), 2, '.', '') . '</Data></Cell></Row>' . "\n";
+            echo '<Row/>' . "\n";
+
+            echo '<Row>';
+            foreach ($detailHeaders as $header) {
+                echo '<Cell ss:StyleID="Header"><Data ss:Type="String">' . $esc($header) . '</Data></Cell>';
+            }
+            echo '</Row>' . "\n";
+
+            foreach ($detailRows as $row) {
+                echo '<Row>';
+                foreach ($row as $idx => $val) {
+                    if (in_array($idx, $numericCols, true)) {
+                        $style = in_array($idx, $intCols, true) ? 'Int' : 'Currency';
+                        $num = in_array($idx, $intCols, true) ? (int) $val : number_format((float) $val, 2, '.', '');
+                        echo '<Cell ss:StyleID="' . $style . '"><Data ss:Type="Number">' . $num . '</Data></Cell>';
+                    } else {
+                        echo '<Cell><Data ss:Type="String">' . $esc($val) . '</Data></Cell>';
+                    }
+                }
+                echo '</Row>' . "\n";
+            }
+
+            echo '</Table></Worksheet></Workbook>';
         };
 
         return response()->streamDownload($callback, $filename, $headers);

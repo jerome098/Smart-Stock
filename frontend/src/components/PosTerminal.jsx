@@ -1401,7 +1401,7 @@ export default function PosTerminal({ channel = 'cashier' }) {
 
                         <div className="modal-actions modal-actions-center">
                             <button type="button" className="btn btn-primary" onClick={dismissReceipt}>
-                                New sale
+                                Done
                             </button>
                         </div>
                     </div>
