@@ -747,41 +747,6 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
                             </button>
                         )}
 
-                        {isAdmin && (
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={activeTab === 'dev-mode'}
-                                className={`settings-tab${activeTab === 'dev-mode' ? ' is-active' : ''}`}
-                                disabled={busy}
-                                onClick={() => setActiveTab('dev-mode')}
-                            >
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="m16 18 6-6-6-6" />
-                                    <path d="m8 6-6 6 6 6" />
-                                </svg>
-                                <span>Dev Mode</span>
-                            </button>
-                        )}
-
-                        {isAdmin && (
-                            <button
-                                type="button"
-                                role="tab"
-                                aria-selected={activeTab === 'clear-all'}
-                                className={`settings-tab settings-tab-danger${activeTab === 'clear-all' ? ' is-active' : ''}`}
-                                disabled={busy}
-                                onClick={() => setActiveTab('clear-all')}
-                            >
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                    <path d="M3 6h18" />
-                                    <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                                    <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                                    <path d="M10 11v6M14 11v6" />
-                                </svg>
-                                <span>Clear All Data</span>
-                            </button>
-                        )}
                     </nav>
                 </aside>
 
@@ -987,14 +952,14 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
                                             <label className="field">
                                                 <span className="field-label">
                                                     New password *
-                                                    <InfoTip text="At least 16 characters with uppercase, lowercase, a special symbol, and a number." />
+                                                    <InfoTip text="At least 8 characters with uppercase, lowercase, a special symbol, and a number." />
                                                 </span>
                                                 <div className="input-with-action">
                                                     <input
                                                         type={showPassword ? 'text' : 'password'}
                                                         required
                                                         autoFocus
-                                                        minLength={16}
+                                                        minLength={8}
                                                         maxLength={30}
                                                         autoComplete="new-password"
                                                         placeholder="******"
@@ -1041,7 +1006,7 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
                                                     <input
                                                         type={showConfirm ? 'text' : 'password'}
                                                         required
-                                                        minLength={16}
+                                                        minLength={8}
                                                         maxLength={30}
                                                         autoComplete="new-password"
                                                         placeholder="******"
@@ -1098,172 +1063,6 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
                                         </form>
                                     )}
                                 </>
-                            )}
-                        </div>
-                    )}
-
-                    {isAdmin && activeTab === 'dev-mode' && (
-                        <div className="settings-pane" role="tabpanel" aria-label="Dev Mode">
-                            <header className="settings-pane-head">
-                                <h4>Dev Mode</h4>
-                                <p className="muted">Manage developer tools and sample data controls for testing.</p>
-                            </header>
-
-                            {devStep === 1 && (
-                                <div className="form">
-                                    <div className="dev-switch-row">
-                                        <div>
-                                            <strong>Dev Mode</strong>
-                                            <small>{devMode ? 'ON: sample data options are visible.' : 'OFF: sample data options are hidden.'}</small>
-                                        </div>
-                                        <button
-                                            type="button"
-                                            role="switch"
-                                            aria-checked={devMode}
-                                            aria-label="Toggle Dev Mode"
-                                            className={`dev-switch${devMode ? ' is-on' : ''}`}
-                                            disabled={devVerifying || seedingAll}
-                                            onClick={handleDevToggle}
-                                        />
-                                    </div>
-
-                                    <div className="settings-info-box">
-                                        <span className="settings-info-icon" aria-hidden="true">
-                                            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                <circle cx="12" cy="12" r="9" />
-                                                <path d="M12 11v5M12 8h.01" />
-                                            </svg>
-                                        </span>
-                                        <p>
-                                            Dev Mode shows or hides kebab menu actions (Add sample data, Delete all, Clear activity), unlocks overall sample data seeding, and allows ₱0.00 product pricing across the system.
-                                        </p>
-                                    </div>
-
-                                    <div className="modal-actions modal-actions-end">
-                                        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={devVerifying || seedingAll}>
-                                            Cancel
-                                        </button>
-                                        {devMode && (
-                                            <button
-                                                type="button"
-                                                className="btn btn-primary"
-                                                disabled={devVerifying || seedingAll}
-                                                onClick={() => {
-                                                    setDevError(null);
-                                                    setDevPassword('');
-                                                    setShowDevPassword(false);
-                                                    setDevStep(2);
-                                                }}
-                                            >
-                                                Continue
-                                            </button>
-                                        )}
-                                    </div>
-                                </div>
-                            )}
-
-                            {devStep === 2 && (
-                                <form className="form" onSubmit={handleDevPasswordNext}>
-                                    <label className="field">
-                                        <span className="field-label">
-                                            Enter your password to confirm <span className="text-danger">*</span>
-                                        </span>
-                                        <div className="input-with-action">
-                                            <input
-                                                type={showDevPassword ? 'text' : 'password'}
-                                                required
-                                                autoComplete="current-password"
-                                                placeholder="******"
-                                                value={devPassword}
-                                                onChange={(event) => {
-                                                    setDevPassword(event.target.value);
-                                                    setDevError(null);
-                                                }}
-                                                disabled={devVerifying}
-                                                autoFocus
-                                            />
-                                            <button
-                                                type="button"
-                                                className="input-action"
-                                                onClick={() => setShowDevPassword((visible) => !visible)}
-                                                disabled={devVerifying}
-                                            >
-                                                {showDevPassword ? 'Hide' : 'Show'}
-                                            </button>
-                                        </div>
-                                    </label>
-
-                                    <div className="settings-info-box">
-                                        <span className="settings-info-icon" aria-hidden="true">
-                                            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                <circle cx="12" cy="12" r="9" />
-                                                <path d="M12 11v5M12 8h.01" />
-                                            </svg>
-                                        </span>
-                                        <p>
-                                            Confirm your admin password to continue to overall sample data selection.
-                                        </p>
-                                    </div>
-
-                                    <div className="modal-actions modal-actions-end">
-                                        <button
-                                            type="button"
-                                            className="btn btn-ghost"
-                                            onClick={() => {
-                                                setDevStep(1);
-                                                setDevError(null);
-                                            }}
-                                            disabled={devVerifying}
-                                        >
-                                            Back
-                                        </button>
-                                        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={devVerifying}>
-                                            Cancel
-                                        </button>
-                                        <button type="submit" className="btn btn-primary" disabled={devVerifying || !devPassword}>
-                                            {devVerifying ? 'Verifying…' : 'Continue'}
-                                        </button>
-                                    </div>
-                                </form>
-                            )}
-
-                            {devStep === 3 && (
-                                <div className="form">
-                                    <PageChecklist
-                                        label="Overall add sample data (select pages)"
-                                        selected={seedPages}
-                                        onChange={(next) => {
-                                            setSeedPages(next);
-                                            setSeedError(null);
-                                        }}
-                                        disabled={seedingAll}
-                                    />
-
-                                    <div className="modal-actions modal-actions-end">
-                                        <button
-                                            type="button"
-                                            className="btn btn-ghost"
-                                            onClick={() => {
-                                                setDevStep(1);
-                                                setSeedError(null);
-                                            }}
-                                            disabled={seedingAll}
-                                        >
-                                            Back
-                                        </button>
-                                        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={seedingAll}>
-                                            Cancel
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="btn btn-primary"
-                                            disabled={seedingAll || seedPages.length === 0}
-                                            onClick={handleSeedAllSubmit}
-                                        >
-                                            {seedingAll ? 'Adding…' : 'Add Sample Data'}
-                                        </button>
-                                    </div>
-                                </div>
                             )}
                         </div>
                     )}
@@ -1546,102 +1345,6 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
                         </div>
                     )}
 
-                    {isAdmin && activeTab === 'clear-all' && (
-                        <div className="settings-pane" role="tabpanel" aria-label="Clear All Data">
-                            <header className="settings-pane-head">
-                                <h4>Clear All Data</h4>
-                                <p className="muted">Permanently reset operational and catalog records across the system.</p>
-                            </header>
-
-                            {clearStep === 1 ? (
-                                <form className="form" onSubmit={handleClearPasswordNext}>
-                                    <label className="field">
-                                        <span className="field-label">
-                                            Enter your password to confirm <span className="text-danger">*</span>
-                                        </span>
-                                        <div className="input-with-action">
-                                            <input
-                                                type={showClearPassword ? 'text' : 'password'}
-                                                required
-                                                autoComplete="current-password"
-                                                placeholder="******"
-                                                value={clearPassword}
-                                                onChange={(event) => {
-                                                    setClearPassword(event.target.value);
-                                                    setClearError(null);
-                                                }}
-                                                disabled={clearVerifying}
-                                            />
-                                            <button
-                                                type="button"
-                                                className="input-action"
-                                                onClick={() => setShowClearPassword((visible) => !visible)}
-                                                disabled={clearVerifying}
-                                            >
-                                                {showClearPassword ? 'Hide' : 'Show'}
-                                            </button>
-                                        </div>
-                                    </label>
-
-                                    <div className="settings-danger-box">
-                                        <span className="settings-danger-icon" aria-hidden="true">
-                                            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z M12 9v4 M12 17h.01" />
-                                            </svg>
-                                        </span>
-                                        <p>
-                                            This permanently clears data on the selected pages. Your default admin account (<strong>@{user?.username}</strong>) and default cashier account will stay intact. This action cannot be undone.
-                                        </p>
-                                    </div>
-
-                                    <div className="modal-actions modal-actions-end">
-                                        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={clearVerifying}>
-                                            Cancel
-                                        </button>
-                                        <button type="submit" className="btn btn-primary" disabled={clearVerifying || !clearPassword}>
-                                            {clearVerifying ? 'Verifying…' : 'Continue'}
-                                        </button>
-                                    </div>
-                                </form>
-                            ) : (
-                                <form className="form" onSubmit={handleClearAllSubmit}>
-                                    <PageChecklist
-                                        label="Select pages to clear"
-                                        selected={clearPages}
-                                        onChange={(next) => {
-                                            setClearPages(next);
-                                            setClearError(null);
-                                        }}
-                                        disabled={clearing}
-                                    />
-
-                                    <div className="modal-actions modal-actions-end">
-                                        <button
-                                            type="button"
-                                            className="btn btn-ghost"
-                                            onClick={() => {
-                                                setClearStep(1);
-                                                setClearError(null);
-                                            }}
-                                            disabled={clearing}
-                                        >
-                                            Back
-                                        </button>
-                                        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={clearing}>
-                                            Cancel
-                                        </button>
-                                        <button type="submit" className="btn btn-danger" disabled={clearing || clearPages.length === 0}>
-                                            {clearing
-                                                ? 'Clearing…'
-                                                : clearPages.length === SYSTEM_DATA_PAGES.length
-                                                    ? 'Clear All Data'
-                                                    : 'Clear Selected Data'}
-                                        </button>
-                                    </div>
-                                </form>
-                            )}
-                        </div>
-                    )}
                 </div>
             </div>
         </Modal>
@@ -1683,18 +1386,15 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
                     }}
                 />
             )}
-            {(accountError || devError || seedError || restoreError || datasetError || clearError) && (
+            {(accountError || restoreError || datasetError) && (
                 <MessageDialog
                     tone="danger"
                     title="Action failed"
-                    description={accountError || devError || seedError || restoreError || datasetError || clearError}
+                    description={accountError || restoreError || datasetError}
                     onClose={() => {
                         setAccountError(null);
-                        setDevError(null);
-                        setSeedError(null);
                         setRestoreError(null);
                         setDatasetError(null);
-                        setClearError(null);
                     }}
                 />
             )}

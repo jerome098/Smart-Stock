@@ -215,24 +215,12 @@ Route::middleware(['auth', EnsureAccountSetupComplete::class])->group(function (
         ->name('account.defaultCashier.update')
         ->middleware(EnsureUserIsAdmin::class);
 
-    // Overall system data reset (Admin only, password-confirmed).
-    Route::post('/api/system/clear-all', [SystemResetController::class, 'clearAll'])
-        ->name('system.clearAll')
-        ->middleware(EnsureUserIsAdmin::class);
-
-    // Dev Mode unlock (Admin only, password-confirmed).
+    // Backup restore and dataset import (Admin only, password-confirmed).
     Route::post('/api/system/restore-backup', [SystemResetController::class, 'restoreBackup'])
         ->name('system.restoreBackup')
         ->middleware(EnsureUserIsAdmin::class);
     Route::post('/api/system/import-dataset', [SystemResetController::class, 'importDataset'])
         ->name('system.importDataset')
-        ->middleware(EnsureUserIsAdmin::class);
-
-    Route::post('/api/system/dev-mode/verify', [SystemResetController::class, 'verifyDevMode'])
-        ->name('system.devMode.verify')
-        ->middleware(EnsureUserIsAdmin::class);
-    Route::post('/api/system/seed-all', [SystemResetController::class, 'seedAll'])
-        ->name('system.seedAll')
         ->middleware(EnsureUserIsAdmin::class);
 
     // User management API (Admin only) — BRD (Account Management)
