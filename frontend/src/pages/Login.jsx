@@ -21,6 +21,7 @@ export default function Login() {
     const MAX_LOGIN_CHARS = 30;
     const EMOJI_REGEX = /\p{Extended_Pictographic}|\uFE0F|\u200D/u;
     const EMOJI_STRIP_REGEX = /\p{Extended_Pictographic}|\uFE0F|\u200D/gu;
+    const USERNAME_DISALLOWED_REGEX = /[^A-Za-z0-9]/g;
 
     function openNotice(notice) {
         noticeOpenRef.current = true;
@@ -31,14 +32,9 @@ export default function Login() {
         openNotice({
             tone: 'info',
             title: 'Emojis are not allowed',
-            description: `${fieldLabel} cannot contain emojis. Please use standard letters, numbers, and symbols only.`,
+            description: `${fieldLabel} cannot contain emojis.`,
             refocusRef: targetRef,
         });
-    }
-
-    function isInvalidLoginEmail(value) {
-        const trimmed = value.trim();
-        return trimmed.includes('@') && !/^[^@\s]+@gmail\.com$/i.test(trimmed);
     }
 
     function handleEmojiGuard(fieldLabel, text, targetRef) {
@@ -52,20 +48,12 @@ export default function Login() {
     function handleFieldChange(fieldLabel, setter, rawValue, targetRef, isUsernameField = false) {
         if (EMOJI_REGEX.test(rawValue)) {
             const cleaned = rawValue.replace(EMOJI_STRIP_REGEX, '').slice(0, MAX_LOGIN_CHARS);
-            setter(cleaned);
+            setter(isUsernameField ? cleaned.replace(USERNAME_DISALLOWED_REGEX, '') : cleaned);
             showEmojiNotice(fieldLabel, targetRef);
             return;
         }
-        if (isUsernameField && (rawValue.match(/@/g) || []).length > 1) {
-            const firstAt = rawValue.indexOf('@');
-            const cleaned = (rawValue.slice(0, firstAt + 1) + rawValue.slice(firstAt + 1).replace(/@/g, '')).slice(0, MAX_LOGIN_CHARS);
-            setter(cleaned);
-            openNotice({
-                tone: 'info',
-                title: 'Invalid email format',
-                description: 'Only one "@" symbol is allowed. Please complete your @gmail.com email address or use your username.',
-                refocusRef: targetRef,
-            });
+        if (isUsernameField && USERNAME_DISALLOWED_REGEX.test(rawValue)) {
+            setter(rawValue.replace(USERNAME_DISALLOWED_REGEX, '').slice(0, MAX_LOGIN_CHARS));
             return;
         }
         if (rawValue.length > MAX_LOGIN_CHARS) {
@@ -79,19 +67,6 @@ export default function Login() {
             return;
         }
         setter(rawValue);
-    }
-
-    function handleUsernameBlur() {
-        if (noticeOpenRef.current) return;
-        if (isInvalidLoginEmail(username)) {
-            openNotice({
-                tone: 'info',
-                title: 'Gmail address required',
-                description: 'Only @gmail.com email addresses are accepted when signing in with an email. Please enter a valid @gmail.com address or use your username.',
-                refocusRef: usernameInputRef,
-                select: true,
-            });
-        }
     }
 
     function closeLimitNotice() {
@@ -119,20 +94,9 @@ export default function Login() {
         if (!username.trim()) {
             openNotice({
                 tone: 'info',
-                title: 'Username or email required',
-                description: 'Please enter your username or @gmail.com email address to sign in.',
+                title: 'Username required',
+                description: 'Please enter your username to sign in.',
                 refocusRef: usernameInputRef,
-            });
-            return;
-        }
-
-        if (isInvalidLoginEmail(username)) {
-            openNotice({
-                tone: 'info',
-                title: 'Gmail address required',
-                description: 'Only @gmail.com email addresses are accepted when signing in with an email. Please enter a valid @gmail.com address or use your username.',
-                refocusRef: usernameInputRef,
-                select: true,
             });
             return;
         }
@@ -153,26 +117,28 @@ export default function Login() {
             const signedIn = await login(username.trim(), password);
             navigate(signedIn.password_setup_pending ? '/complete-account-setup' : homeFor(signedIn), { replace: true });
         } catch (err) {
+            setPassword('');
             if (err.status === 429) {
                 const payload = err.payload || {};
                 const retryAfter = typeof payload.retry_after === 'number' ? payload.retry_after : null;
                 if (payload.locked) {
-                    let waitLabel = '1 hour';
+                    const lockMinutes = payload.lockout_minutes || 5;
+                    const lockDurationLabel = lockMinutes >= 60 ? '1 hour' : (lockMinutes === 1 ? '1 minute' : `${lockMinutes} minutes`);
+                    let waitLabel = lockDurationLabel;
                     if (retryAfter !== null && retryAfter < 3600) {
                         const waitMinutes = Math.max(1, Math.ceil(retryAfter / 60));
                         waitLabel = waitMinutes === 1 ? '1 minute' : `${waitMinutes} minutes`;
                     }
-                    const description = payload.just_locked
-                        ? 'A password reset link has been sent to your email so you can unlock your account immediately, or wait for the lock to expire.'
-                        : 'Reset your password using the link sent to your email to unlock your account immediately, or wait for the cooldown to finish.';
-                    const highlightText = payload.just_locked
-                        ? 'Account locked for 1 hour due to 5 consecutive failed sign-in attempts.'
-                        : `Account locked: ${waitLabel} remaining before you can sign in again.`;
                     openNotice({
                         tone: 'danger',
-                        title: 'Account temporarily locked',
-                        description,
-                        highlight: { tone: 'danger', text: highlightText },
+                        title: 'Account locked',
+                        description: payload.just_locked
+                            ? `Too many failed attempts. Check your email or wait ${lockDurationLabel}.`
+                            : `Account locked. Try again in ${waitLabel}.`,
+                        highlight: {
+                            tone: 'danger',
+                            text: payload.just_locked ? `Locked for ${lockDurationLabel}.` : `${waitLabel} remaining.`,
+                        },
                         refocusRef: passwordInputRef,
                     });
                 } else {
@@ -180,8 +146,8 @@ export default function Login() {
                     const waitLabel = waitMinutes === 1 ? '1 minute' : `${waitMinutes} minutes`;
                     openNotice({
                         tone: 'warning',
-                        title: 'Too many sign-in attempts',
-                        description: `Too many failed login attempts. Please wait ${waitLabel} before trying again.`,
+                        title: 'Too many attempts',
+                        description: `Please wait ${waitLabel} before trying again.`,
                         refocusRef: passwordInputRef,
                     });
                 }
@@ -189,31 +155,30 @@ export default function Login() {
                 const payload = err.payload || {};
                 const showWarning = Boolean(payload.show_attempt_warning);
                 const remaining = typeof payload.remaining_attempts === 'number' ? payload.remaining_attempts : null;
-                const lockMinutes = payload.lockout_minutes || 60;
-                const lockLabel = lockMinutes === 60 ? '1 hour' : `${lockMinutes} minutes`;
+                const lockMinutes = payload.lockout_minutes || 5;
+                const lockBadge = lockMinutes >= 60 ? '1-hour' : `${lockMinutes}-minute`;
 
-                const description = 'We could not find an account matching those credentials, or the password you entered is incorrect. Please check your username/email and password and try again.';
                 let highlight = null;
                 if (showWarning && remaining !== null && remaining > 0) {
-                    const attemptLabel = remaining === 1 ? 'login attempt' : 'login attempts';
+                    const attemptLabel = remaining === 1 ? 'attempt' : 'attempts';
                     highlight = {
                         tone: remaining === 1 ? 'danger' : 'warning',
-                        text: `You have ${remaining} ${attemptLabel} remaining before your account is temporarily locked for ${lockLabel}.`,
+                        text: `${remaining} ${attemptLabel} left before ${lockBadge} lock.`,
                     };
                 }
 
                 openNotice({
                     tone: remaining === 1 && showWarning ? 'danger' : 'warning',
-                    title: 'Unable to sign in',
-                    description,
+                    title: 'Sign-in failed',
+                    description: 'Incorrect username or password.',
                     highlight,
                     refocusRef: passwordInputRef,
                 });
             } else {
                 openNotice({
                     tone: 'warning',
-                    title: 'Unable to sign in',
-                    description: err.message || 'Unable to sign in right now. Please try again.',
+                    title: 'Sign-in failed',
+                    description: err.message || 'Unable to sign in. Please try again.',
                     refocusRef: usernameInputRef,
                 });
             }
@@ -265,12 +230,12 @@ export default function Login() {
                     </div>
                     <header className="auth-main-head">
                         <h1>Sign in</h1>
-                        <p>Use the username or email assigned by the store admin.</p>
+                        <p>Use the username assigned by the store admin.</p>
                     </header>
 
                     <form onSubmit={handleSubmit} className="form" noValidate>
                         <label className="field">
-                            <span>Username or email</span>
+                            <span>Username</span>
                             <div className="input-prefix-wrap has-icon">
                                 <span className="input-prefix input-prefix-icon" aria-hidden="true">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -285,11 +250,10 @@ export default function Login() {
                                     autoComplete="username"
                                     autoFocus
                                     value={username}
-                                    onBeforeInput={(event) => handleEmojiGuard('Username or email', event.data, usernameInputRef)}
-                                    onPaste={(event) => handleEmojiGuard('Username or email', event.clipboardData?.getData('text/plain') ?? '', usernameInputRef)}
-                                    onChange={(event) => handleFieldChange('Username or email', setUsername, event.target.value, usernameInputRef, true)}
-                                    onBlur={handleUsernameBlur}
-                                    placeholder="e.g. testadmin or testadmin@gmail.com"
+                                    onBeforeInput={(event) => handleEmojiGuard('Username', event.data, usernameInputRef)}
+                                    onPaste={(event) => handleEmojiGuard('Username', event.clipboardData?.getData('text/plain') ?? '', usernameInputRef)}
+                                    onChange={(event) => handleFieldChange('Username', setUsername, event.target.value, usernameInputRef, true)}
+                                    placeholder="e.g. testadmin"
                                     required
                                 />
                             </div>

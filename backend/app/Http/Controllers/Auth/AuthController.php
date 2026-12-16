@@ -18,10 +18,23 @@ use Illuminate\Validation\ValidationException;
 
 class AuthController extends Controller
 {
-    private const MAX_LOGIN_ATTEMPTS = 5;
     private const SUSPICIOUS_LOGIN_THRESHOLD = 2;
     private const FAILED_ATTEMPT_WINDOW_MINUTES = 3;
-    private const ACCOUNT_LOCKOUT_MINUTES = 60;
+    private const LOCKOUT_TIERS = [
+        ['attempts' => 3, 'minutes' => 15],
+        ['attempts' => 2, 'minutes' => 30],
+        ['attempts' => 1, 'minutes' => 60],
+    ];
+
+    /**
+     * @return array{attempts: int, minutes: int}
+     */
+    private function lockoutRuleForLevel(int $level): array
+    {
+        $index = min(max(0, $level), count(self::LOCKOUT_TIERS) - 1);
+
+        return self::LOCKOUT_TIERS[$index];
+    }
 
     private function resolveFrontendBase(Request $request): string
     {
@@ -45,13 +58,14 @@ class AuthController extends Controller
         return $minutes === 1 ? '1 minute' : "{$minutes} minutes";
     }
 
-    private function lockoutResponse(Carbon $lockedUntil, bool $justLocked = false): JsonResponse
+    private function lockoutResponse(Carbon $lockedUntil, bool $justLocked = false, int $lockMinutes = 5): JsonResponse
     {
         $remainingSeconds = max(1, (int) now()->diffInSeconds($lockedUntil, false));
         $remainingLabel = $this->formatRemainingLockout($remainingSeconds);
+        $durationLabel = $lockMinutes >= 60 ? '1 hour' : ($lockMinutes === 1 ? '1 minute' : "{$lockMinutes} minutes");
 
         $message = $justLocked
-            ? 'Your account has been temporarily locked for 1 hour due to too many failed sign-in attempts. A password reset link has been sent to your email so you can unlock your account immediately, or wait 1 hour for the lock to expire.'
+            ? "Your account has been temporarily locked for {$durationLabel} due to too many failed sign-in attempts. A password reset link has been sent to your email so you can unlock your account immediately, or wait {$durationLabel} for the lock to expire."
             : "Your account is temporarily locked due to too many failed sign-in attempts. Please wait {$remainingLabel} before trying again, or reset your password using the link sent to your email to unlock your account immediately.";
 
         return response()->json([
@@ -60,7 +74,7 @@ class AuthController extends Controller
             'just_locked' => $justLocked,
             'retry_after' => $remainingSeconds,
             'locked_until' => $lockedUntil->toISOString(),
-            'lockout_minutes' => self::ACCOUNT_LOCKOUT_MINUTES,
+            'lockout_minutes' => $lockMinutes,
         ], 429);
     }
 
@@ -75,6 +89,7 @@ class AuthController extends Controller
             $hash = sha1($id . '|' . $ip);
             Cache::forget('auth_failed_attempts:' . $hash);
             Cache::forget('auth_lockout:' . $hash);
+            Cache::forget('auth_lockout_level:' . $hash);
             RateLimiter::clear('login:' . $id . '|' . $ip);
             RateLimiter::clear('login-user:' . $id);
         }
@@ -82,17 +97,12 @@ class AuthController extends Controller
     }
 
     /**
-     * Resolve the account for a login identifier.
-     *
-     * Accounts carry both a username and an email; the store owner may type
-     * either, so both are accepted here while the BRD's username remains the
-     * primary identifier.
+     * Resolve the account for a username-only login identifier.
      */
     private function findAuthenticatable(string $identifier): ?User
     {
         return User::query()
             ->where('username', $identifier)
-            ->orWhere('email', $identifier)
             ->first();
     }
 
@@ -129,20 +139,17 @@ class AuthController extends Controller
     /**
      * SS-59: Handle API login — returns JSON.
      *
-     * Username-first identifier (email accepted as a convenience),
-     * deactivated accounts rejected, and the response reports the role plus
-     * the SPA landing path so the client can route to the POS or dashboard.
+     * Username-only login, deactivated accounts rejected, and the response
+     * reports the role plus the SPA landing path so the client can route to
+     * the POS or dashboard.
      */
     public function apiLogin(Request $request): \Illuminate\Http\JsonResponse
     {
-        // Mirror the web login: username is primary, email accepted as fallback.
-        $request->merge([
-            'username' => $request->input('username') ?: $request->input('email'),
-        ]);
-
         $validated = $request->validate([
-            'username' => 'required|string|max:30',
-            'password' => 'required|string|min:6|max:30',
+            'username' => ['required', 'string', 'max:30', 'regex:/^[A-Za-z0-9]+$/'],
+            'password' => 'required|string|min:8|max:30',
+        ], [
+            'username.regex' => 'Username may only contain letters and numbers, no special characters.',
         ]);
 
         $identifier = trim((string) $validated['username']);
@@ -152,24 +159,19 @@ class AuthController extends Controller
                 'message' => 'Emojis are not allowed in login credentials.',
             ], 422);
         }
-        if (substr_count($identifier, '@') > 1) {
-            return response()->json([
-                'message' => 'Only one "@" symbol is allowed in an email address.',
-            ], 422);
-        }
-        if (str_contains($identifier, '@') && ! preg_match('/^[^@\s]+@gmail\.com$/i', $identifier)) {
-            return response()->json([
-                'message' => 'Only @gmail.com email addresses are accepted.',
-            ], 422);
-        }
 
         $user = $this->findAuthenticatable($identifier);
 
         $attemptHash = sha1(strtolower($identifier) . '|' . (string) $request->ip());
         $failCounterKey = 'auth_failed_attempts:' . $attemptHash;
         $lockoutCacheKey = 'auth_lockout:' . $attemptHash;
+        $lockLevelKey = 'auth_lockout_level:' . $attemptHash;
+        $lockLevel = (int) Cache::get($lockLevelKey, 0);
+        $lockRule = $this->lockoutRuleForLevel($lockLevel);
+        $maxAttempts = $lockRule['attempts'];
+        $lockMinutes = $lockRule['minutes'];
 
-        // Check active 1-hour account lockout before authenticating.
+        // Check active progressive account lockout before authenticating.
         $lockedUntil = null;
         if ($user && $user->locked_until) {
             if ($user->locked_until->isFuture()) {
@@ -185,14 +187,15 @@ class AuthController extends Controller
             }
         }
         if ($lockedUntil) {
+            $activeLockMinutes = max(1, (int) ceil(max(1, now()->diffInSeconds($lockedUntil, false)) / 60));
             ActivityLogger::safe(fn () => ActivityLogger::authLoginFailed(
                 (string) $validated['username'],
-                'Account locked (1 hour)',
+                "Account locked ({$activeLockMinutes} min)",
                 $user,
                 $request->ip()
             ));
 
-            return $this->lockoutResponse($lockedUntil, false);
+            return $this->lockoutResponse($lockedUntil, false, $activeLockMinutes);
         }
 
         // Security hardening: laging mag-bcrypt check kahit walang user, para
@@ -217,10 +220,11 @@ class AuthController extends Controller
             $attempts = (int) Cache::get($failCounterKey, 0) + 1;
             Cache::put($failCounterKey, $attempts, now()->addMinutes(self::FAILED_ATTEMPT_WINDOW_MINUTES));
 
-            if ($attempts >= self::MAX_LOGIN_ATTEMPTS) {
-                $lockedUntil = now()->addMinutes(self::ACCOUNT_LOCKOUT_MINUTES);
+            if ($attempts >= $maxAttempts) {
+                $lockedUntil = now()->addMinutes($lockMinutes);
                 Cache::forget($failCounterKey);
                 Cache::put($lockoutCacheKey, $lockedUntil->timestamp, $lockedUntil);
+                Cache::put($lockLevelKey, $lockLevel + 1, now()->addHours(24));
 
                 if ($user && ($user->isActive() || $user->password_setup_pending)) {
                     $plainToken = Str::random(64);
@@ -240,14 +244,14 @@ class AuthController extends Controller
                             (string) $request->ip(),
                             $attempts,
                             $resetUrl,
-                            self::ACCOUNT_LOCKOUT_MINUTES
+                            $lockMinutes
                         );
                     } catch (\Throwable) {
                         // Best-effort account lockout security email.
                     }
                 }
 
-                return $this->lockoutResponse($lockedUntil, true);
+                return $this->lockoutResponse($lockedUntil, true, $lockMinutes);
             }
 
             if ($attempts >= self::SUSPICIOUS_LOGIN_THRESHOLD) {
@@ -263,22 +267,23 @@ class AuthController extends Controller
                 }
             }
 
-            $remainingAttempts = max(0, self::MAX_LOGIN_ATTEMPTS - $attempts);
-            $showAttemptWarning = $attempts >= self::SUSPICIOUS_LOGIN_THRESHOLD;
+            $remainingAttempts = max(0, $maxAttempts - $attempts);
+            $showAttemptWarning = $remainingAttempts > 0;
 
             return response()->json([
                 'message' => 'The provided credentials do not match our records.',
                 'failed_attempts' => $attempts,
-                'max_attempts' => self::MAX_LOGIN_ATTEMPTS,
+                'max_attempts' => $maxAttempts,
                 'remaining_attempts' => $remainingAttempts,
                 'show_attempt_warning' => $showAttemptWarning,
                 'attempt_window_minutes' => self::FAILED_ATTEMPT_WINDOW_MINUTES,
-                'lockout_minutes' => self::ACCOUNT_LOCKOUT_MINUTES,
+                'lockout_minutes' => $lockMinutes,
             ], 401);
         }
 
         Cache::forget($failCounterKey);
         Cache::forget($lockoutCacheKey);
+        Cache::forget($lockLevelKey);
         Auth::login($user, $request->boolean('remember'));
         $request->session()->regenerate();
 
@@ -425,9 +430,9 @@ class AuthController extends Controller
     {
         $validated = $request->validate([
             'token' => ['required', 'string'],
-            'password' => ['required', 'string', 'max:30', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{16,}$/', 'confirmed'],
+            'password' => ['required', 'string', 'max:30', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/', 'confirmed'],
         ], [
-            'password.regex' => 'Password must be at least 16 characters and include an uppercase letter, a lowercase letter, a special symbol, and a number.',
+            'password.regex' => 'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a special symbol, and a number.',
         ]);
 
         $hashedToken = hash('sha256', trim($validated['token']));
