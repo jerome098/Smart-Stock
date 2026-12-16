@@ -30,12 +30,6 @@ const TABS = [
         title: 'Dismissed Suggestions',
         description: 'Restock suggestions reviewed and dismissed by an admin.',
     },
-    {
-        key: 'all',
-        label: 'All',
-        title: 'All Order Suggestions',
-        description: 'Complete list of active, ordered, and dismissed restock suggestions.',
-    },
 ];
 
 const PER_PAGE = 6;
@@ -535,12 +529,15 @@ export default function OrderSuggestions() {
         });
     }, [suggestions, search, urgencyFilter, categoryFilter]);
 
-    const hasActiveFilters = Boolean(search.trim() || urgencyFilter || categoryFilter);
+    const hasActiveFilters = Boolean(search.trim() || urgencyFilter || categoryFilter || status !== 'active');
 
     const clearFilters = () => {
         setSearch('');
         setUrgencyFilter('');
         setCategoryFilter('');
+        if (status !== 'active') {
+            handleTabChange('active');
+        }
     };
 
     /** Column sort: 1st click asc → 2nd desc → 3rd back to default order. */
@@ -646,7 +643,7 @@ export default function OrderSuggestions() {
                             </div>
                         </div>
                         <div className="filter-shell">
-                            <div className="filter-grid filter-grid-2">
+                            <div className="filter-grid">
                                 {[0, 1, 2].map((i) => (
                                     <div key={i} className="field">
                                         <span className="skeleton skeleton-sm" />
@@ -658,15 +655,6 @@ export default function OrderSuggestions() {
                                     <span className="skeleton" style={{ height: 42 }} />
                                 </div>
                             </div>
-                        </div>
-                    </section>
-
-                    {/* Status tabs skeleton */}
-                    <section className="card padded tabs-card">
-                        <div className="mode-tabs" aria-hidden="true">
-                            {[0, 1, 2, 3].map((i) => (
-                                <span key={i} className="skeleton" style={{ width: 86, height: 32, borderRadius: 8 }} />
-                            ))}
                         </div>
                     </section>
 
@@ -769,7 +757,7 @@ export default function OrderSuggestions() {
                             </div>
                         </div>
                         <div className="filter-shell">
-                            <div className="filter-grid filter-grid-2">
+                            <div className="filter-grid">
                                 <label className="field">
                                     <span>Search</span>
                                     <input
@@ -789,6 +777,18 @@ export default function OrderSuggestions() {
                                         <option value="">All categories</option>
                                         {categories.map((cat) => (
                                             <option key={cat} value={cat}>{cat}</option>
+                                        ))}
+                                    </select>
+                                </label>
+                                <label className="field">
+                                    <span>Status</span>
+                                    <select
+                                        className="input"
+                                        value={status}
+                                        onChange={(e) => handleTabChange(e.target.value)}
+                                    >
+                                        {TABS.map((tab) => (
+                                            <option key={tab.key} value={tab.key}>{tab.label}</option>
                                         ))}
                                     </select>
                                 </label>
@@ -816,22 +816,6 @@ export default function OrderSuggestions() {
                                     </button>
                                 </div>
                             </div>
-                        </div>
-                    </section>
-
-                    {/* Status tabs card — tab selection only (Run forecast lives in the table card header) */}
-                    <section className="card padded tabs-card">
-                        <div className="mode-tabs" role="tablist">
-                            {TABS.map((tab) => (
-                                <button
-                                    key={tab.key}
-                                    type="button"
-                                    className={`mode-tab${status === tab.key ? ' is-active' : ''}`}
-                                    onClick={() => handleTabChange(tab.key)}
-                                >
-                                    {tab.label}
-                                </button>
-                            ))}
                         </div>
                     </section>
 
@@ -995,7 +979,7 @@ export default function OrderSuggestions() {
                                                             disabled={busyId === suggestion.id}
                                                             onClick={() => setActionConfirm({ suggestion, action: 'ordered' })}
                                                         >
-                                                            Ordered
+                                                            Order
                                                         </button>
                                                         <button
                                                             type="button"

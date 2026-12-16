@@ -78,8 +78,8 @@ export default function AccountDialog({ onClose, onSaved }) {
         setError(null);
 
         if (passwordTouched) {
-            if (form.password.length < 6) {
-                setError('The new password must be at least 6 characters.');
+            if (form.password.length < 8) {
+                setError('The new password must be at least 8 characters.');
                 return;
             }
             if (form.password !== form.password_confirmation) {
@@ -103,8 +103,8 @@ export default function AccountDialog({ onClose, onSaved }) {
         setError(null);
 
         if (passwordTouched) {
-            if (form.password.length < 6) {
-                setError('The new password must be at least 6 characters.');
+            if (form.password.length < 8) {
+                setError('The new password must be at least 8 characters.');
                 return;
             }
 
@@ -246,7 +246,7 @@ export default function AccountDialog({ onClose, onSaved }) {
                             <div className="input-with-action">
                                 <input
                                     type={showPassword ? 'text' : 'password'}
-                                    minLength={6}
+                                    minLength={8}
                                     maxLength={30}
                                     autoComplete="new-password"
                                     placeholder="******"
@@ -270,7 +270,7 @@ export default function AccountDialog({ onClose, onSaved }) {
                             <div className="input-with-action">
                                 <input
                                     type={showConfirm ? 'text' : 'password'}
-                                    minLength={6}
+                                    minLength={8}
                                     maxLength={30}
                                     autoComplete="new-password"
                                     placeholder="******"

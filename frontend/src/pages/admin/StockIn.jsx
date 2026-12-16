@@ -1758,9 +1758,9 @@ export default function StockIn() {
     async function handleAdjust(event) {
         event.preventDefault();
         if (!adjustProduct) return;
-        const parsedDelta = Number(adjustForm.delta);
-        if (!Number.isInteger(parsedDelta) || parsedDelta >= 0) {
-            setAdjustError('Delta must be a negative whole number (e.g. -1, -2).');
+        const parsedQty = Number(adjustForm.delta);
+        if (!Number.isInteger(parsedQty) || parsedQty <= 0) {
+            setAdjustError('Deduct quantity must be a positive whole number (e.g. 1, 2).');
             return;
         }
         setAdjustSaving(true);
@@ -1769,7 +1769,7 @@ export default function StockIn() {
         try {
             const response = await post('/api/inventory/adjust', {
                 product_id: adjustProduct.id,
-                delta: parsedDelta,
+                delta: parsedQty,
                 reason: adjustForm.reason,
                 reason_note: adjustForm.reason_note || null,
             });
@@ -2498,7 +2498,14 @@ export default function StockIn() {
                                             <td>
                                                 {highlight(product.name, search.trim())}
                                             </td>
-                                            <td>{product.last_supplier_name || '—'}</td>
+                                            <td>
+                                                {product.last_supplier_active === false ? (
+                                                    <span>
+                                                        {product.last_supplier_name ? `${product.last_supplier_name} ` : ''}
+                                                        <span className="pill pill-muted">Inactive</span>
+                                                    </span>
+                                                ) : (product.last_supplier_name || '—')}
+                                            </td>
                                             <td>{product.category ? highlight(product.category, search.trim()) : <span className="muted">—</span>}</td>
                                             <td>{product.current_stock}</td>
                                             <td>{product.reorder_threshold}</td>
@@ -2862,28 +2869,21 @@ export default function StockIn() {
                         <div className="field-row">
                             <label className="field">
                                 <span className="field-label">
-                                    Delta <span className="text-danger">*</span>
+                                    Deduct quantity <span className="text-danger">*</span>
                                 </span>
                                 <input
                                     type="text"
                                     inputMode="numeric"
                                     data-numeric-only="true"
-                                    data-numeric-signed="true"
                                     className="input"
                                     required
-                                    placeholder="e.g. -2"
+                                    placeholder="e.g. 2"
                                     value={adjustForm.delta}
                                     onChange={(event) => {
-                                        const raw = event.target.value;
-                                        if (raw === '' || raw === '-') {
-                                            setAdjustForm((c) => ({ ...c, delta: raw }));
-                                            setAdjustError(null);
-                                            return;
-                                        }
-                                        const digits = raw.replace(/[^0-9]/g, '').replace(/^0+/, '');
+                                        const digits = event.target.value.replace(/[^0-9]/g, '').replace(/^0+/, '');
                                         setAdjustForm((c) => ({
                                             ...c,
-                                            delta: digits ? `-${digits}` : '',
+                                            delta: digits,
                                         }));
                                         setAdjustError(null);
                                     }}
@@ -4111,7 +4111,14 @@ export default function StockIn() {
                             </div>
                             <div className="activity-detail-item">
                                 <dt>Supplier</dt>
-                                <dd>{viewingStock.last_supplier_name || '—'}</dd>
+                                <dd>
+                                    {viewingStock.last_supplier_active === false ? (
+                                        <span>
+                                            {viewingStock.last_supplier_name ? `${viewingStock.last_supplier_name} ` : ''}
+                                            <span className="pill pill-muted">Inactive</span>
+                                        </span>
+                                    ) : (viewingStock.last_supplier_name || '—')}
+                                </dd>
                             </div>
                             <div className="activity-detail-item">
                                 <dt>Current Stock</dt>

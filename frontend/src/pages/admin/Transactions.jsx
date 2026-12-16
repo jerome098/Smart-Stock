@@ -175,8 +175,7 @@ function activityChanges(item) {
 export default function Transactions({ scope = 'admin' }) {
     const { askConfirm } = useConfirm();
     const isCashier = scope === 'cashier';
-    const [activeTab, setActiveTab] = useState('completed');
-    const [filters, setFilters] = useState({ search: '', cashier_id: '', channel: '', date_from: '', date_to: '' });
+    const [filters, setFilters] = useState({ search: '', status: '', channel: '', date_from: '', date_to: '' });
     const [searchInput, setSearchInput] = useState('');
     const [page, setPage] = useState(1);
     const [sortBy, setSortBy] = useState(null);
@@ -219,6 +218,8 @@ export default function Transactions({ scope = 'admin' }) {
     const [refundMethod, setRefundMethod] = useState('cash');
     const [refundReasonType, setRefundReasonType] = useState('');
     const [refundCustomReason, setRefundCustomReason] = useState('');
+    const [refundReasonOpen, setRefundReasonOpen] = useState(false);
+    const [refundReasonIndex, setRefundReasonIndex] = useState(-1);
     const [refunding, setRefunding] = useState(false);
     const [refundError, setRefundError] = useState(null);
 
@@ -229,25 +230,17 @@ export default function Transactions({ scope = 'admin' }) {
     const allRows = useMemo(() => data?.data ?? [], [data]);
     const needle = searchInput.trim();
 
-    // Instant client-side tab filtering (mirrors Products.jsx — zero network delay).
-    const tabRows = useMemo(() => {
-        if (activeTab === 'completed') {
-            return allRows.filter((sale) => !sale.is_refunded);
-        }
-        if (activeTab === 'refunded') {
-            return allRows.filter((sale) => Boolean(sale.is_refunded));
-        }
-        return allRows;
-    }, [allRows, activeTab]);
-
-    // Instant client-side search & filter over the active tab's rows.
+    // Instant client-side search & filter over all transactions.
     const filteredRows = useMemo(() => {
         const lower = needle.toLowerCase();
         const receiptMatch = lower.match(/^(?:ss-?)?0*(\d+)$/i);
         const receiptId = receiptMatch ? Number(receiptMatch[1]) : null;
 
-        return tabRows.filter((sale) => {
-            if (filters.cashier_id && String(sale.cashier_id) !== String(filters.cashier_id)) {
+        return allRows.filter((sale) => {
+            if (filters.status === 'completed' && sale.is_refunded) {
+                return false;
+            }
+            if (filters.status === 'refunded' && !sale.is_refunded) {
                 return false;
             }
             if (filters.channel && sale.channel !== filters.channel) {
@@ -277,7 +270,7 @@ export default function Transactions({ scope = 'admin' }) {
             }
             return true;
         });
-    }, [tabRows, needle, filters.cashier_id, filters.channel, filters.date_from, filters.date_to]);
+    }, [allRows, needle, filters.status, filters.channel, filters.date_from, filters.date_to]);
 
     // Client-side column sort over all filtered rows (mirrors Products.jsx).
     const sortedRows = useMemo(() => {
@@ -426,20 +419,14 @@ export default function Transactions({ scope = 'admin' }) {
         if (event) event.preventDefault();
         if (!refundTarget || refunding) return;
 
-        const resolvedReason = refundReasonType === 'other'
-            ? refundCustomReason.trim()
-            : refundReasonType.trim();
+        const resolvedReason = refundCustomReason.trim();
 
         if (!refundMethod) {
             setRefundError('Please select a refund mode of payment.');
             return;
         }
         if (!resolvedReason) {
-            setRefundError(
-                refundReasonType === 'other'
-                    ? 'Please enter the refund reason.'
-                    : 'Please select a reason for this refund.',
-            );
+            setRefundError('Please enter a reason for this refund.');
             return;
         }
 
@@ -459,20 +446,14 @@ export default function Transactions({ scope = 'admin' }) {
         if (event) event.preventDefault();
         if (!refundTarget || refunding) return;
 
-        const resolvedReason = refundReasonType === 'other'
-            ? refundCustomReason.trim()
-            : refundReasonType.trim();
+        const resolvedReason = refundCustomReason.trim();
 
         if (!refundMethod) {
             setRefundError('Please select a refund mode of payment.');
             return;
         }
         if (!resolvedReason) {
-            setRefundError(
-                refundReasonType === 'other'
-                    ? 'Please enter the refund reason.'
-                    : 'Please select a reason for this refund.',
-            );
+            setRefundError('Please enter a reason for this refund.');
             return;
         }
 
@@ -531,10 +512,6 @@ export default function Transactions({ scope = 'admin' }) {
             setExportModalError('Please choose a transaction type to export.');
             return;
         }
-        if (!isCashier && !exportCashier) {
-            setExportModalError('Please choose a cashier to export.');
-            return;
-        }
         if (!exportRange) {
             setExportModalError('Please choose a data range to export.');
             return;
@@ -553,9 +530,6 @@ export default function Transactions({ scope = 'admin' }) {
         const params = {};
         if (!isCashier && exportChannel && exportChannel !== 'all') {
             params.channel = exportChannel;
-        }
-        if (!isCashier && exportCashier && exportCashier !== 'all') {
-            params.cashier_id = exportCashier;
         }
         if (exportRange === '1d' || exportRange === '1w' || exportRange === '1m') {
             const today = new Date();
@@ -652,10 +626,10 @@ export default function Transactions({ scope = 'admin' }) {
         }
     }
 
-    // Reset to page 1 when search, filters, sort, or tab change.
+    // Reset to page 1 when search, filters, or sort change.
     useEffect(() => {
         setPage(1);
-    }, [searchInput, filters.cashier_id, filters.channel, filters.date_from, filters.date_to, sortBy, sortDir, activeTab]);
+    }, [searchInput, filters.status, filters.channel, filters.date_from, filters.date_to, sortBy, sortDir]);
 
     function setFilter(name, value) {
         setFilters((current) => ({ ...current, [name]: value }));
@@ -664,15 +638,7 @@ export default function Transactions({ scope = 'admin' }) {
 
     function clearFilters() {
         setSearchInput('');
-        setFilters({ search: '', cashier_id: '', channel: '', date_from: '', date_to: '' });
-        setPage(1);
-    }
-
-    const currentTab = TABS.find((t) => t.key === activeTab) ?? TABS[0];
-
-    function handleTabChange(key) {
-        if (key === activeTab) return;
-        setActiveTab(key);
+        setFilters({ search: '', status: '', channel: '', date_from: '', date_to: '' });
         setPage(1);
     }
 
@@ -744,15 +710,6 @@ export default function Transactions({ scope = 'admin' }) {
                                     <span className="skeleton" style={{ height: 40 }} />
                                 </div>
                             </div>
-                        </div>
-                    </section>
-
-                    {/* Inner tabs skeleton */}
-                    <section className="card padded tabs-card">
-                        <div className="mode-tabs" aria-hidden="true">
-                            {[0, 1, 2].map((i) => (
-                                <span key={i} className="skeleton" style={{ width: i === 0 ? 116 : 86, height: 32, borderRadius: 8 }} />
-                            ))}
                         </div>
                     </section>
 
@@ -845,7 +802,7 @@ export default function Transactions({ scope = 'admin' }) {
                 <div className="filter-head">
                     <div>
                         <h3>Search &amp; Filter Options</h3>
-                        <p className="muted">Narrow transactions by receipt, product, cashier or date.</p>
+                        <p className="muted">Narrow transactions by receipt, product, status, or date.</p>
                     </div>
                 </div>
                 <div className="filter-shell">
@@ -859,23 +816,18 @@ export default function Transactions({ scope = 'admin' }) {
                                 onChange={(event) => setSearchInput(event.target.value)}
                             />
                         </label>
-                        {!isCashier && (
-                            <label className="field">
-                                <span>Cashier</span>
-                                <select
-                                    className="input"
-                                    value={filters.cashier_id}
-                                    onChange={(event) => setFilter('cashier_id', event.target.value)}
-                                >
-                                    <option value="">All cashiers</option>
-                                    {(data?.cashiers ?? []).map((cashier) => (
-                                        <option key={cashier.id} value={cashier.id}>
-                                            {cashier.name}
-                                        </option>
-                                    ))}
-                                </select>
-                            </label>
-                        )}
+                        <label className="field">
+                            <span>Status</span>
+                            <select
+                                className="input"
+                                value={filters.status}
+                                onChange={(event) => setFilter('status', event.target.value)}
+                            >
+                                <option value="">All transactions</option>
+                                <option value="completed">Completed</option>
+                                <option value="refunded">Refunded</option>
+                            </select>
+                        </label>
                         {!isCashier && (
                             <label className="field">
                                 <span>Transaction Type</span>
@@ -904,7 +856,7 @@ export default function Transactions({ scope = 'admin' }) {
                                 type="button"
                                 className="btn btn-ghost"
                                 onClick={clearFilters}
-                                disabled={!searchInput && !filters.cashier_id && !filters.channel && !filters.date_from && !filters.date_to}
+                                disabled={!searchInput && !filters.status && !filters.channel && !filters.date_from && !filters.date_to}
                             >
                                 Clear Filters
                             </button>
@@ -916,28 +868,11 @@ export default function Transactions({ scope = 'admin' }) {
             {error && <Alert tone="error">{error}</Alert>}
             {toast && <Toast tone={toast.tone} onClose={() => setToast(null)}>{toast.text}</Toast>}
 
-            <section className="card padded tabs-card">
-                <div className="mode-tabs" role="tablist" aria-label="Transaction views">
-                    {TABS.map((tab) => (
-                        <button
-                            key={tab.key}
-                            type="button"
-                            role="tab"
-                            aria-selected={activeTab === tab.key}
-                            className={`mode-tab${activeTab === tab.key ? ' is-active' : ''}`}
-                            onClick={() => handleTabChange(tab.key)}
-                        >
-                            {tab.label}
-                        </button>
-                    ))}
-                </div>
-            </section>
-
             <section className="card padded">
                 <div className="filter-head">
                     <div>
-                        <h3>{currentTab.title}</h3>
-                        <p className="muted">{currentTab.description}</p>
+                        <h3>Transaction List</h3>
+                        <p className="muted">Completed and refunded sales recorded through the POS.</p>
                     </div>
                     {!isCashier && (
                         <div className="activity-options" ref={txnOptionsRef}>
@@ -1153,14 +1088,14 @@ export default function Transactions({ scope = 'admin' }) {
                                         </svg>
                                     </span>
                                     <p className="table-empty-title">
-                                        {needle || filters.cashier_id || filters.channel || filters.date_from || filters.date_to
+                                        {needle || filters.status || filters.channel || filters.date_from || filters.date_to
                                             ? 'No results found'
-                                            : currentTab.emptyTitle}
+                                            : 'No transactions yet'}
                                     </p>
                                     <p className="table-empty-sub">
-                                        {needle || filters.cashier_id || filters.channel || filters.date_from || filters.date_to
+                                        {needle || filters.status || filters.channel || filters.date_from || filters.date_to
                                             ? 'Try adjusting your search or filters.'
-                                            : currentTab.emptySub}
+                                            : 'Completed and refunded sales will appear here.'}
                                     </p>
                                 </div>
                             )}
@@ -1389,30 +1324,6 @@ export default function Transactions({ scope = 'admin' }) {
                             </div>
                         )}
 
-                        {!isCashier && (
-                            <div className="field">
-                                <label htmlFor="txn-export-cashier">Cashier</label>
-                                <select
-                                    id="txn-export-cashier"
-                                    className="input"
-                                    value={exportCashier}
-                                    disabled={exporting}
-                                    onChange={(event) => {
-                                        setExportCashier(event.target.value);
-                                        setExportModalError(null);
-                                    }}
-                                >
-                                    <option value="" disabled hidden>Select cashier</option>
-                                    {(data?.cashiers ?? []).map((cashier) => (
-                                        <option key={cashier.id} value={String(cashier.id)}>
-                                            {cashier.name}
-                                        </option>
-                                    ))}
-                                    <option value="all">All cashiers</option>
-                                </select>
-                            </div>
-                        )}
-
                         <div className="field">
                             <label htmlFor="txn-export-range">Data range</label>
                             <select
@@ -1480,7 +1391,7 @@ export default function Transactions({ scope = 'admin' }) {
                                 Cancel
                             </button>
                             <button type="submit" className="btn btn-primary" disabled={exporting}>
-                                {exporting ? 'Exporting…' : 'Export CSV'}
+                                {exporting ? 'Exporting…' : 'Export Excel'}
                             </button>
                         </div>
                     </form>
@@ -1725,74 +1636,96 @@ export default function Transactions({ scope = 'admin' }) {
                             <span className="field-label">
                                 Reason <span className="text-danger">*</span>
                             </span>
-                            {refundReasonType === 'other' ? (
-                                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                                    <input
-                                        type="text"
-                                        className="input"
-                                        style={{ paddingRight: 36 }}
-                                        maxLength={255}
-                                        placeholder="Specify refund reason…"
-                                        autoFocus
-                                        disabled={refunding}
-                                        value={refundCustomReason}
-                                        onChange={(event) => {
-                                            setRefundCustomReason(event.target.value);
-                                            setRefundError(null);
-                                        }}
-                                    />
-                                    <button
-                                        type="button"
-                                        disabled={refunding}
-                                        onClick={() => {
-                                            setRefundReasonType('');
-                                            setRefundCustomReason('');
-                                            setRefundError(null);
-                                        }}
-                                        title="Back to reason list"
-                                        aria-label="Back to reason list"
-                                        style={{
-                                            position: 'absolute',
-                                            right: 4,
-                                            top: '50%',
-                                            transform: 'translateY(-50%)',
-                                            width: 28,
-                                            height: 28,
-                                            border: 'none',
-                                            background: 'transparent',
-                                            color: 'var(--muted)',
-                                            cursor: 'pointer',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            borderRadius: 6,
-                                        }}
-                                    >
-                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                            <polyline points="6 9 12 15 18 9" />
-                                        </svg>
-                                    </button>
-                                </div>
-                            ) : (
-                                <select
-                                    className="input"
-                                    value={refundReasonType}
-                                    disabled={refunding}
-                                    onChange={(event) => {
-                                        setRefundReasonType(event.target.value);
-                                        setRefundCustomReason('');
-                                        setRefundError(null);
-                                    }}
-                                >
-                                    <option value="" disabled hidden>Select reason</option>
-                                    {REFUND_REASONS.map((reason) => (
-                                        <option key={reason} value={reason}>
-                                            {reason}
-                                        </option>
-                                    ))}
-                                    <option value="other">Other…</option>
-                                </select>
-                            )}
+                            {(() => {
+                                const query = refundCustomReason.trim().toLowerCase();
+                                const matches = query
+                                    ? REFUND_REASONS.filter((r) => r.toLowerCase().includes(query))
+                                    : [];
+                                const showMenu = refundReasonOpen && matches.length > 0;
+                                return (
+                                    <div className="product-autocomplete-wrap">
+                                        <input
+                                            type="text"
+                                            className="input"
+                                            maxLength={255}
+                                            autoComplete="off"
+                                            placeholder="e.g. Defective or damaged item"
+                                            autoFocus
+                                            disabled={refunding}
+                                            aria-expanded={showMenu}
+                                            aria-autocomplete="list"
+                                            value={refundCustomReason}
+                                            onFocus={() => {
+                                                if (refundCustomReason.trim()) {
+                                                    setRefundReasonOpen(true);
+                                                }
+                                            }}
+                                            onBlur={() => {
+                                                setRefundReasonOpen(false);
+                                                setRefundReasonIndex(-1);
+                                            }}
+                                            onKeyDown={(event) => {
+                                                if (event.key === 'Escape' && showMenu) {
+                                                    event.stopPropagation();
+                                                    setRefundReasonOpen(false);
+                                                    setRefundReasonIndex(-1);
+                                                    return;
+                                                }
+                                                if (event.key === 'ArrowDown' && matches.length > 0) {
+                                                    event.preventDefault();
+                                                    setRefundReasonOpen(true);
+                                                    setRefundReasonIndex((idx) => (idx + 1) % matches.length);
+                                                    return;
+                                                }
+                                                if (event.key === 'ArrowUp' && matches.length > 0) {
+                                                    event.preventDefault();
+                                                    setRefundReasonOpen(true);
+                                                    setRefundReasonIndex((idx) => (idx <= 0 ? matches.length - 1 : idx - 1));
+                                                    return;
+                                                }
+                                                if (event.key === 'Enter' && showMenu && refundReasonIndex >= 0 && matches[refundReasonIndex]) {
+                                                    event.preventDefault();
+                                                    setRefundCustomReason(matches[refundReasonIndex]);
+                                                    setRefundReasonOpen(false);
+                                                    setRefundReasonIndex(-1);
+                                                    setRefundError(null);
+                                                }
+                                            }}
+                                            onChange={(event) => {
+                                                const nextVal = event.target.value;
+                                                setRefundCustomReason(nextVal);
+                                                setRefundReasonOpen(Boolean(nextVal.trim()));
+                                                setRefundReasonIndex(-1);
+                                                setRefundError(null);
+                                            }}
+                                        />
+                                        {showMenu && (
+                                            <div className="product-autocomplete-menu" role="listbox" aria-label="Suggested refund reasons">
+                                                {matches.map((reason, idx) => (
+                                                    <button
+                                                        key={reason}
+                                                        type="button"
+                                                        role="option"
+                                                        aria-selected={refundReasonIndex === idx}
+                                                        className={`product-autocomplete-item${refundReasonIndex === idx ? ' is-highlighted' : ''}`}
+                                                        onMouseDown={(e) => e.preventDefault()}
+                                                        onClick={() => {
+                                                            setRefundCustomReason(reason);
+                                                            setRefundReasonOpen(false);
+                                                            setRefundReasonIndex(-1);
+                                                            setRefundError(null);
+                                                        }}
+                                                    >
+                                                        <span className="product-autocomplete-name">
+                                                            {highlight(reason, refundCustomReason.trim())}
+                                                        </span>
+                                                    </button>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                );
+                            })()}
                         </div>
 
                         <div className="modal-actions modal-actions-center">

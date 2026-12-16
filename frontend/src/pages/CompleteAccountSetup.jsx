@@ -77,7 +77,7 @@ export default function CompleteAccountSetup() {
                                 <input
                                     type={showPassword ? 'text' : 'password'}
                                     required
-                                    minLength={16}
+                                    minLength={8}
                                     maxLength={30}
                                     autoComplete="new-password"
                                     autoFocus
@@ -115,7 +115,7 @@ export default function CompleteAccountSetup() {
                                 <input
                                     type={showConfirmation ? 'text' : 'password'}
                                     required
-                                    minLength={16}
+                                    minLength={8}
                                     maxLength={30}
                                     autoComplete="new-password"
                                     value={confirmation}

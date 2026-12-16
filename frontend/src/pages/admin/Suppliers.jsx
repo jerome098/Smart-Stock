@@ -33,6 +33,53 @@ const formatPhoneNumber = (value) => {
 const VALID_EMAIL_REGEX = /^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$/;
 const isValidEmail = (value) => VALID_EMAIL_REGEX.test(value) && !value.includes('..');
 
+const normalizeSupplierKey = (value) => String(value ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+const normalizeSupplierSingularKey = (value) => String(value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\b([a-z]{3,})s\b/g, '$1')
+    .replace(/\s+/g, '');
+
+function isWithinOneEdit(a, b) {
+    if (Math.abs(a.length - b.length) > 1) return false;
+    let i = 0;
+    let j = 0;
+    let edits = 0;
+    while (i < a.length && j < b.length) {
+        if (a[i] === b[j]) {
+            i += 1;
+            j += 1;
+            continue;
+        }
+        edits += 1;
+        if (edits > 1) return false;
+        if (a.length > b.length) i += 1;
+        else if (b.length > a.length) j += 1;
+        else {
+            i += 1;
+            j += 1;
+        }
+    }
+    if (i < a.length || j < b.length) edits += 1;
+    return edits <= 1;
+}
+
+function findSimilarSupplier(name, suppliers, ignoreId = null) {
+    const key = normalizeSupplierKey(name);
+    const singularKey = normalizeSupplierSingularKey(name);
+    if (!key) return null;
+
+    return suppliers.find((s) => {
+        if (ignoreId !== null && s.id === ignoreId) return false;
+        if (s.is_active === false) return false;
+        const otherKey = normalizeSupplierKey(s.name);
+        const otherSingular = normalizeSupplierSingularKey(s.name);
+        if (key === otherKey || singularKey === otherSingular) return true;
+        return key.length >= 4 && otherKey.length >= 4 && isWithinOneEdit(key, otherKey);
+    }) ?? null;
+}
+
 function normalizeSupPlaceholder(value) {
     return String(value ?? '')
         .replace(/^e\.g\.\s*/i, '')
@@ -65,8 +112,7 @@ function pickRandomSupplierPlaceholder(excludeName = '', existingNames = []) {
 }
 
 const EMPTY = {
-    supplier_choice: '',
-    supplier_other: '',
+    name: '',
     email: '',
     contact_person: '',
     phone: '',
@@ -239,7 +285,7 @@ export default function Suppliers() {
     const ACTIVITY_PER_PAGE = 3;
 
     const [search, setSearch] = useState('');
-    const [contactFilter, setContactFilter] = useState('');
+    const [statusFilter, setStatusFilter] = useState('');
     const [emailFilter, setEmailFilter] = useState('');
     const [sortBy, setSortBy] = useState(null);
     const [sortDir, setSortDir] = useState(null);
@@ -253,7 +299,7 @@ export default function Suppliers() {
 
         try {
             const [rows, feed] = await Promise.all([
-                get('/api/suppliers/active'),
+                get('/api/suppliers/active', { include_inactive: 1 }),
                 // Suppliers page owns its slice of the audit feed.
                 get('/api/activity/recent', {
                     limit: 12,
@@ -330,28 +376,28 @@ export default function Suppliers() {
                 const hay = `${supplier.name ?? ''} ${supplier.contact_person ?? ''} ${supplier.phone ?? ''} ${supplier.email ?? ''}`.toLowerCase();
                 if (!hay.includes(needle)) return false;
             }
-            const hasContact = Boolean(String(supplier.contact_person ?? '').trim());
-            if (contactFilter === 'has_contact' && !hasContact) return false;
-            if (contactFilter === 'missing_contact' && hasContact) return false;
+            const isActive = supplier.is_active !== false && supplier.is_active !== 0;
+            if (statusFilter === 'active' && !isActive) return false;
+            if (statusFilter === 'deactivated' && isActive) return false;
             const hasEmail = Boolean(String(supplier.email ?? '').trim());
             if (emailFilter === 'has_email' && !hasEmail) return false;
             if (emailFilter === 'missing_email' && hasEmail) return false;
             return true;
         });
-    }, [suppliers, search, contactFilter, emailFilter]);
+    }, [suppliers, search, statusFilter, emailFilter]);
 
-    const hasActiveFilters = Boolean(search.trim() || contactFilter || emailFilter);
+    const hasActiveFilters = Boolean(search.trim() || statusFilter || emailFilter);
 
     function clearFilters() {
         setSearch('');
-        setContactFilter('');
+        setStatusFilter('');
         setEmailFilter('');
     }
 
     // Reset to the first page whenever the search, filters or sort change (mirrors Stock Inventory).
     useEffect(() => {
         setPage(1);
-    }, [search, contactFilter, emailFilter, sortBy, sortDir]);
+    }, [search, statusFilter, emailFilter, sortBy, sortDir]);
 
     const sortedSuppliers = useMemo(() => {
         if (!sortBy) {
@@ -467,16 +513,17 @@ export default function Suppliers() {
     }
 
     function validateAddSupplier() {
-        const resolvedName = form.supplier_choice === 'other'
-            ? form.supplier_other.trim()
-            : form.supplier_choice.trim();
+        const resolvedName = form.name.trim();
 
         if (!resolvedName) {
-            setFormError(
-                form.supplier_choice === 'other'
-                    ? 'Please enter a supplier name.'
-                    : 'Please select a supplier name.',
-            );
+            setFormError('Please enter a supplier name.');
+            setFieldErrors([]);
+            return false;
+        }
+
+        const similar = findSimilarSupplier(resolvedName, suppliers);
+        if (similar) {
+            setFormError(`A similar supplier ("${similar.name}") already exists.`);
             setFieldErrors([]);
             return false;
         }
@@ -484,13 +531,9 @@ export default function Suppliers() {
         const trimmedEmail = form.email.trim();
         const trimmedContact = form.contact_person.trim();
         const trimmedPhone = form.phone.trim();
+        const phoneDigits = trimmedPhone.replace(/\D/g, '');
 
-        if (!trimmedEmail) {
-            setFormError('Please enter an email address.');
-            setFieldErrors([]);
-            return false;
-        }
-        if (!isValidEmail(trimmedEmail)) {
+        if (trimmedEmail && !isValidEmail(trimmedEmail)) {
             setFormError('Please enter a valid email address (e.g. name@company.com).');
             setFieldErrors([]);
             return false;
@@ -500,8 +543,8 @@ export default function Suppliers() {
             setFieldErrors([]);
             return false;
         }
-        if (!trimmedPhone) {
-            setFormError('Please enter a phone number.');
+        if (!/^09\d{9}$/.test(phoneDigits)) {
+            setFormError('Phone number must start with 09 and be 11 digits (e.g. 0917 123 1234).');
             setFieldErrors([]);
             return false;
         }
@@ -513,9 +556,7 @@ export default function Suppliers() {
         event.preventDefault();
         if (saving || !validateAddSupplier()) return;
 
-        const resolvedName = form.supplier_choice === 'other'
-            ? form.supplier_other.trim()
-            : form.supplier_choice.trim();
+        const resolvedName = form.name.trim();
         const trimmedEmail = form.email.trim();
         const trimmedContact = form.contact_person.trim();
         const trimmedPhone = form.phone.trim();
@@ -529,7 +570,7 @@ export default function Suppliers() {
                 name: resolvedName,
                 contact_person: trimmedContact,
                 phone: trimmedPhone,
-                email: trimmedEmail,
+                email: trimmedEmail || null,
             });
 
             setToast(response.message ?? 'Supplier added successfully.');
@@ -568,20 +609,21 @@ export default function Suppliers() {
             setEditError('Please enter a supplier name.');
             return false;
         }
+        const similar = findSimilarSupplier(trimmedName, suppliers, editSupplier?.id ?? null);
+        if (similar) {
+            setEditError(`A similar supplier ("${similar.name}") already exists.`);
+            return false;
+        }
         if (!trimmedContact) {
             setEditError('Please enter a contact person.');
             return false;
         }
-        if (!trimmedEmail) {
-            setEditError('Please enter an email address.');
-            return false;
-        }
-        if (!isValidEmail(trimmedEmail)) {
+        if (trimmedEmail && !isValidEmail(trimmedEmail)) {
             setEditError('Please enter a valid email address (e.g. name@company.com).');
             return false;
         }
-        if (!trimmedPhone) {
-            setEditError('Please enter a phone number.');
+        if (!/^09\d{9}$/.test(trimmedPhone.replace(/\D/g, ''))) {
+            setEditError('Phone number must start with 09 and be 11 digits (e.g. 0917 123 1234).');
             return false;
         }
 
@@ -606,7 +648,7 @@ export default function Suppliers() {
                 name: trimmedName,
                 contact_person: trimmedContact,
                 phone: trimmedPhone,
-                email: trimmedEmail,
+                email: trimmedEmail || null,
             });
             setToast(response?.message ?? 'Supplier updated successfully.');
             setEditSupplier(null);
@@ -845,7 +887,7 @@ export default function Suppliers() {
                 <div className="filter-head">
                     <div>
                         <h3>Search &amp; Filter Options</h3>
-                        <p className="muted">Narrow suppliers by name, contact details or email availability.</p>
+                        <p className="muted">Narrow suppliers by name, status, or email availability.</p>
                     </div>
                 </div>
                 <div className="filter-shell">
@@ -860,15 +902,15 @@ export default function Suppliers() {
                             />
                         </label>
                         <label className="field">
-                            <span>Contact Person</span>
+                            <span>Status</span>
                             <select
                                 className="input"
-                                value={contactFilter}
-                                onChange={(event) => setContactFilter(event.target.value)}
+                                value={statusFilter}
+                                onChange={(event) => setStatusFilter(event.target.value)}
                             >
-                                <option value="">All suppliers</option>
-                                <option value="has_contact">Has contact person</option>
-                                <option value="missing_contact">Missing contact person</option>
+                                <option value="">All statuses</option>
+                                <option value="active">Active</option>
+                                <option value="deactivated">Deactivated</option>
                             </select>
                         </label>
                         <label className="field">
@@ -880,7 +922,7 @@ export default function Suppliers() {
                             >
                                 <option value="">All emails</option>
                                 <option value="has_email">Has email</option>
-                                <option value="missing_email">Missing email</option>
+                                <option value="missing_email">No email (Phone only)</option>
                             </select>
                         </label>
                         <div className="field">
@@ -1013,17 +1055,25 @@ export default function Suppliers() {
                                                 {sortBy === 'added' && sortDir === 'desc' ? '▼' : '▲'}
                                             </span>
                                         </th>
+                                        <th>Status</th>
                                         <th className="text-right">Actions</th>
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    {pagedSuppliers.map((supplier) => (
-                                        <tr key={supplier.id}>
+                                    {pagedSuppliers.map((supplier) => {
+                                        const isActive = supplier.is_active !== false && supplier.is_active !== 0;
+                                        return (
+                                        <tr key={supplier.id} className={!isActive ? 'row-inactive' : undefined}>
                                             <td><strong>{highlight(supplier.name, search.trim())}</strong></td>
                                             <td>{supplier.contact_person ? highlight(supplier.contact_person, search.trim()) : '—'}</td>
                                             <td className="mono">{supplier.phone ? highlight(supplier.phone, search.trim()) : '—'}</td>
                                             <td>{supplier.email ? highlight(supplier.email, search.trim()) : '—'}</td>
                                             <td className="muted">{formatDate(supplier.created_at)}</td>
+                                            <td>
+                                                <span className={`pill ${isActive ? 'pill-ok' : 'pill-muted'}`}>
+                                                    {isActive ? 'Active' : 'Deactivated'}
+                                                </span>
+                                            </td>
                                             <td className="text-right actions-cell">
                                                 <Tooltip
                                                     label="Edit"
@@ -1035,8 +1085,9 @@ export default function Suppliers() {
                                                         <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
                                                     </svg>
                                                 </Tooltip>
+                                                {isActive && (
                                                 <Tooltip
-                                                    label="Remove"
+                                                    label="Deactivate"
                                                     className="btn btn-ghost btn-sm btn-danger-text action-icon-btn"
                                                     disabled={deletingId === supplier.id}
                                                     onClick={() => {
@@ -1045,15 +1096,15 @@ export default function Suppliers() {
                                                     }}
                                                 >
                                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                                        <path d="M3 6h18" />
-                                                        <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2" />
-                                                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                                                        <path d="M10 11v6M14 11v6" />
+                                                        <circle cx="12" cy="12" r="9" />
+                                                        <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
                                                     </svg>
                                                 </Tooltip>
+                                                )}
                                             </td>
                                         </tr>
-                                    ))}
+                                        );
+                                    })}
                                 </tbody>
                             </table>
 
@@ -1261,52 +1312,20 @@ export default function Suppliers() {
                         <div className="field">
                             <span className="field-label">
                                 Supplier name
-                                <InfoTip text="Choose a preset supplier or select Other to enter a custom business name." />
+                                <InfoTip text="Enter the supplier's business name." />
                                 <span className="text-danger">*</span>
                             </span>
-                            {form.supplier_choice === 'other' ? (
-                                <div className="unit-other-wrap">
-                                    <input
-                                        type="text"
-                                        required
-                                        className="input"
-                                        maxLength={255}
-                                        placeholder={supPlaceholder.name}
-                                        autoFocus
-                                        disabled={saving}
-                                        value={form.supplier_other}
-                                        onChange={setField('supplier_other')}
-                                    />
-                                    <button
-                                        type="button"
-                                        className="unit-other-back"
-                                        disabled={saving}
-                                        title="Back to supplier list"
-                                        aria-label="Back to supplier list"
-                                        onClick={() => handleSupplierChoiceChange('')}
-                                    >
-                                        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                                            <path d="m6 9 6 6 6-6" />
-                                        </svg>
-                                    </button>
-                                </div>
-                            ) : (
-                                <select
-                                    className="input"
-                                    required
-                                    disabled={saving}
-                                    value={form.supplier_choice}
-                                    onChange={(event) => handleSupplierChoiceChange(event.target.value)}
-                                >
-                                    <option value="" disabled hidden>Select supplier</option>
-                                    {SUPPLIER_PRESETS.map((preset) => (
-                                        <option key={preset.name} value={preset.name}>
-                                            {preset.name}
-                                        </option>
-                                    ))}
-                                    <option value="other">Other…</option>
-                                </select>
-                            )}
+                            <input
+                                type="text"
+                                required
+                                className="input"
+                                maxLength={255}
+                                placeholder={supPlaceholder.name}
+                                autoFocus
+                                disabled={saving}
+                                value={form.name}
+                                onChange={setField('name')}
+                            />
                         </div>
 
                         <div className="field">
@@ -1322,10 +1341,9 @@ export default function Suppliers() {
                                                 <tr>
                                                     <td>
                                                         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                                                            <span className="muted" style={{ minWidth: 104, fontSize: 12.5, flexShrink: 0 }}>Email <span className="text-danger">*</span></span>
+                                                            <span className="muted" style={{ minWidth: 104, fontSize: 12.5, flexShrink: 0 }}>Email</span>
                                                             <input
                                                                 type="email"
-                                                                required
                                                                 className="choice-item-input"
                                                                 style={{ flex: 1 }}
                                                                 maxLength={255}
@@ -1432,10 +1450,9 @@ export default function Suppliers() {
                         </div>
                         <div className="field-row">
                             <label className="field">
-                                <span className="field-label">Email <span className="text-danger">*</span></span>
+                                <span className="field-label">Email</span>
                                 <input
                                     type="email"
-                                    required
                                     maxLength={255}
                                     value={editForm.email}
                                     onChange={(e) => setEditForm((c) => ({ ...c, email: e.target.value }))}
@@ -1532,10 +1549,10 @@ export default function Suppliers() {
             {removeSupplier && (
                 <ConfirmDialog
                     tone="danger"
-                    title={<>Remove <strong>{removeSupplier.name}</strong>?</>}
-                    description="This removes the supplier from the active Supplier List and Stock-In dropdown. Past delivery records stay intact."
-                    confirmLabel="Remove"
-                    loadingLabel="Removing…"
+                    title={<>Deactivate <strong>{removeSupplier.name}</strong>?</>}
+                    description="This deactivates the supplier from the active Supplier List and Stock-In dropdown. Supplies from this supplier will be marked Inactive in inventory."
+                    confirmLabel="Deactivate"
+                    loadingLabel="Deactivating…"
                     loading={deletingId === removeSupplier?.id}
                     error={removeError}
                     onConfirm={handleRemoveConfirm}

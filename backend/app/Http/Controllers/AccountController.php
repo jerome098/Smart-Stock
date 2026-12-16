@@ -35,9 +35,9 @@ class AccountController extends Controller
         }
 
         $data = $request->validate([
-            'password' => ['required', 'string', 'max:30', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{16,}$/', 'confirmed'],
+            'password' => ['required', 'string', 'max:30', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/', 'confirmed'],
         ], [
-            'password.regex' => 'Password must be at least 16 characters and include an uppercase letter, a lowercase letter, a special symbol, and a number.',
+            'password.regex' => 'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a special symbol, and a number.',
         ]);
 
         $user->forceFill([
@@ -133,9 +133,9 @@ class AccountController extends Controller
         }
 
         $data = $request->validate([
-            'password' => ['required', 'string', 'max:30', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{16,}$/', 'confirmed'],
+            'password' => ['required', 'string', 'max:30', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/', 'confirmed'],
         ], [
-            'password.regex' => 'Password must be at least 16 characters and include an uppercase letter, a lowercase letter, a special symbol, and a number.',
+            'password.regex' => 'Password must be at least 8 characters and include an uppercase letter, a lowercase letter, a special symbol, and a number.',
         ]);
 
         $before = $user->only(['name', 'username', 'email', 'role']);
@@ -289,7 +289,7 @@ class AccountController extends Controller
             'name'     => ['required', 'string', 'max:100', 'regex:/^[A-Za-zÑñ]+(?: [A-Za-zÑñ]+)*$/'],
             'username' => ['required', 'string', 'min:3', 'max:255', 'regex:/^[A-Za-z0-9]+$/', Rule::unique('users', 'username')->ignore($ignoreId)],
             'email'    => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($ignoreId)],
-            'password' => [$cashier ? 'nullable' : 'required', 'string', 'min:6', 'max:30', 'confirmed'],
+            'password' => [$cashier ? 'nullable' : 'required', 'string', 'min:8', 'max:30', 'confirmed'],
         ], [
             'name.regex' => 'Full name may only contain letters and spaces.',
             'username.regex' => 'Username may only contain letters and numbers, no special characters.',

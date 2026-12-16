@@ -12,39 +12,30 @@ const listeners = new Set();
 
 function read() {
     try {
-        return window.localStorage.getItem(KEY) === '1';
+        window.localStorage.removeItem(KEY);
     } catch {
-        return false;
+        /* ignore */
     }
+    return false;
 }
 
-let current = read();
+let current = false;
 
-function syncDomAttr(on) {
+function syncDomAttr() {
     if (typeof document === 'undefined') return;
-    if (on) {
-        document.documentElement.setAttribute('data-dev-mode', 'on');
-    } else {
-        document.documentElement.removeAttribute('data-dev-mode');
-    }
+    document.documentElement.removeAttribute('data-dev-mode');
 }
 
 syncDomAttr(current);
 
 export function getDevMode() {
-    return current;
+    return false;
 }
 
-export function setDevMode(next) {
-    current = Boolean(next);
-    syncDomAttr(current);
-    try {
-        if (current) window.localStorage.setItem(KEY, '1');
-        else window.localStorage.removeItem(KEY);
-    } catch {
-        /* storage unavailable: keep in-memory value */
-    }
-    listeners.forEach((listener) => listener());
+export function setDevMode() {
+    current = false;
+    syncDomAttr(false);
+    read();
 }
 
 function subscribe(listener) {

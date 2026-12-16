@@ -13,7 +13,7 @@ use Illuminate\Support\Facades\Auth;
 class SupplierController extends Controller
 {
     /**
-     * Get all active suppliers.
+     * Get active suppliers (or all suppliers when include_inactive=1).
      */
     public function getActive(Request $request): JsonResponse
     {
@@ -22,7 +22,11 @@ class SupplierController extends Controller
             return response()->json([], 401);
         }
 
-        $suppliers = Supplier::active()->latest('created_at')->get();
+        $query = $request->boolean('include_inactive')
+            ? Supplier::query()
+            : Supplier::active();
+
+        $suppliers = $query->latest('created_at')->get();
 
         return response()->json($suppliers);
     }
@@ -41,20 +45,17 @@ class SupplierController extends Controller
             'name' => 'required|string|max:255',
             'contact_person' => ['required', 'string', 'max:30', 'regex:/^[A-Za-zÑñ ]+$/u'],
             'phone' => ['required', 'string', 'max:20', 'regex:/^[0-9\s\-+()]+$/'],
-            'email' => ['required', 'string', 'email', 'max:255', 'regex:/^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$/'],
+            'email' => ['nullable', 'string', 'email', 'max:255', 'regex:/^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$/'],
         ], [
             'contact_person.regex' => 'Contact person may only contain letters and spaces.',
             'phone.regex' => 'Phone number may only contain digits and spaces.',
             'email.regex' => 'Please enter a valid email address (e.g. name@company.com).',
         ]);
+        $validated['email'] = isset($validated['email']) && trim((string) $validated['email']) !== ''
+            ? trim((string) $validated['email'])
+            : null;
 
-        $dupErrors = [];
-        if (Supplier::where('is_active', true)->whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim($validated['name']))])->exists()) {
-            $dupErrors['name'] = ['A supplier with this name already exists.'];
-        }
-        if (! empty($validated['email']) && Supplier::where('is_active', true)->whereRaw('LOWER(TRIM(email)) = ?', [strtolower(trim($validated['email']))])->exists()) {
-            $dupErrors['email'] = ['A supplier with this email already exists.'];
-        }
+        $dupErrors = $this->validateSupplierBusinessRules($validated);
         if (! empty($dupErrors)) {
             return response()->json([
                 'message' => reset($dupErrors)[0],
@@ -88,20 +89,17 @@ class SupplierController extends Controller
             'name' => 'required|string|max:255',
             'contact_person' => ['required', 'string', 'max:30', 'regex:/^[A-Za-zÑñ ]+$/u'],
             'phone' => ['required', 'string', 'max:20', 'regex:/^[0-9\s\-+()]+$/'],
-            'email' => ['required', 'string', 'email', 'max:255', 'regex:/^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$/'],
+            'email' => ['nullable', 'string', 'email', 'max:255', 'regex:/^[A-Za-z0-9._%+-]+@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}$/'],
         ], [
             'contact_person.regex' => 'Contact person may only contain letters and spaces.',
             'phone.regex' => 'Phone number may only contain digits and spaces.',
             'email.regex' => 'Please enter a valid email address (e.g. name@company.com).',
         ]);
+        $validated['email'] = isset($validated['email']) && trim((string) $validated['email']) !== ''
+            ? trim((string) $validated['email'])
+            : null;
 
-        $dupErrors = [];
-        if (Supplier::where('is_active', true)->where('id', '!=', $supplier->id)->whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim($validated['name']))])->exists()) {
-            $dupErrors['name'] = ['A supplier with this name already exists.'];
-        }
-        if (! empty($validated['email']) && Supplier::where('is_active', true)->where('id', '!=', $supplier->id)->whereRaw('LOWER(TRIM(email)) = ?', [strtolower(trim($validated['email']))])->exists()) {
-            $dupErrors['email'] = ['A supplier with this email already exists.'];
-        }
+        $dupErrors = $this->validateSupplierBusinessRules($validated, $supplier->id);
         if (! empty($dupErrors)) {
             return response()->json([
                 'message' => reset($dupErrors)[0],
@@ -136,13 +134,21 @@ class SupplierController extends Controller
             return response()->json(['message' => 'Supplier not found.'], 404);
         }
 
+        if (! $supplier->is_active) {
+            return response()->json(['message' => 'Supplier is already deactivated.', 'affected_products' => 0]);
+        }
+
+        $affectedProducts = (int) StockIn::where('supplier_id', $supplier->id)
+            ->distinct('product_id')
+            ->count('product_id');
+
+        $supplier->update(['is_active' => false]);
+
         ActivityLogger::safe(fn () => ActivityLogger::supplierRemoved($user, $supplier));
 
-        $supplier->delete();
-
         return response()->json([
-            'message' => 'Supplier permanently deleted.',
-            'affected_products' => 0,
+            'message' => 'Supplier deactivated.',
+            'affected_products' => $affectedProducts,
         ]);
     }
 
@@ -232,6 +238,61 @@ class SupplierController extends Controller
             'message' => "All suppliers permanently deleted ({$count}).",
             'affected_products' => 0,
         ]);
+    }
+
+    /**
+     * Enforce PH 09xx mobile format and prevent duplicate or near-duplicate supplier names/emails.
+     *
+     * @return array<string, list<string>>
+     */
+    private function validateSupplierBusinessRules(array $validated, ?int $ignoreId = null): array
+    {
+        $errors = [];
+
+        $phoneDigits = preg_replace('/\D/', '', (string) ($validated['phone'] ?? ''));
+        if (! preg_match('/^09\d{9}$/', $phoneDigits)) {
+            $errors['phone'] = ['Phone number must start with 09 and be 11 digits (e.g. 0917 123 1234).'];
+        }
+
+        $normalizeKey = static fn (string $value): string => strtolower((string) preg_replace('/[^a-z0-9]/i', '', $value));
+        $normalizeSingular = static fn (string $value): string => strtolower((string) preg_replace(
+            '/\s+/',
+            '',
+            (string) preg_replace('/\b([a-z]{3,})s\b/i', '$1', (string) preg_replace('/[^a-z0-9\s]/i', ' ', $value))
+        ));
+
+        $incomingKey = $normalizeKey((string) $validated['name']);
+        $incomingSingular = $normalizeSingular((string) $validated['name']);
+
+        $activeSuppliers = Supplier::where('is_active', true)
+            ->when($ignoreId !== null, fn ($q) => $q->where('id', '!=', $ignoreId))
+            ->get(['id', 'name', 'email']);
+
+        foreach ($activeSuppliers as $existing) {
+            $existingKey = $normalizeKey((string) $existing->name);
+            $existingSingular = $normalizeSingular((string) $existing->name);
+
+            $isNearMatch = $incomingKey === $existingKey
+                || $incomingSingular === $existingSingular
+                || (strlen($incomingKey) >= 4 && strlen($existingKey) >= 4 && levenshtein($incomingKey, $existingKey) <= 1);
+
+            if ($isNearMatch) {
+                $errors['name'] = ["A similar supplier (\"{$existing->name}\") already exists."];
+                break;
+            }
+        }
+
+        if (! empty($validated['email'])) {
+            $incomingEmail = strtolower(trim((string) $validated['email']));
+            foreach ($activeSuppliers as $existing) {
+                if (! empty($existing->email) && strtolower(trim((string) $existing->email)) === $incomingEmail) {
+                    $errors['email'] = ['A supplier with this email already exists.'];
+                    break;
+                }
+            }
+        }
+
+        return $errors;
     }
 
     /**
