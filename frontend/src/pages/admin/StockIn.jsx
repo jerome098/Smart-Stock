@@ -2861,10 +2861,21 @@ export default function StockIn() {
                     className="modal-adjust"
                     onClose={() => setAdjustProduct(null)}
                 >
-                    <form className="form" onSubmit={confirmBefore({ tone: 'warning', title: 'Apply stock adjustment?', description: 'The on-hand count will change and be logged in the audit trail.', confirmLabel: 'Apply adjustment' }, handleAdjust)}>
+                    <form className="form" onSubmit={confirmBefore({ tone: 'warning', title: 'Apply stock adjustment?', description: 'The on-hand count will change and be logged in the audit trail.', confirmLabel: 'Apply' }, handleAdjust)}>
                         <div className="field">
                             <span className="field-label">Product</span>
                             <div className="readonly-value readonly-static">{adjustProduct.name}</div>
+                            {(() => {
+                                const current = Number(adjustProduct.current_stock ?? 0);
+                                const deduct = Number(adjustForm.delta || 0);
+                                const after = current - deduct;
+                                return (
+                                    <span className="field-hint" style={{ color: after < 0 ? 'var(--danger, #b91c1c)' : undefined }}>
+                                        Current stock: <strong>{current}</strong>
+                                        {deduct > 0 && <> &rarr; After adjustment: <strong>{after}</strong>{after < 0 ? ' (exceeds current stock)' : ''}</>}
+                                    </span>
+                                );
+                            })()}
                         </div>
                         <div className="field-row">
                             <label className="field">
@@ -2905,11 +2916,16 @@ export default function StockIn() {
                             </label>
                         </div>
                         <label className="field">
-                            <span className="field-label">Note</span>
+                            <span className="field-label">
+                                Note {(adjustForm.reason === 'correction' || adjustForm.reason === 'internal_transfer') && <span className="text-danger">*</span>}
+                            </span>
                             <input
                                 type="text"
                                 maxLength={255}
-                                placeholder="e.g. Dented items found in box"
+                                required={adjustForm.reason === 'correction' || adjustForm.reason === 'internal_transfer'}
+                                placeholder={adjustForm.reason === 'correction' || adjustForm.reason === 'internal_transfer'
+                                    ? 'Required: explain reason for correction or transfer'
+                                    : 'e.g. Dented items found in box'}
                                 value={adjustForm.reason_note}
                                 onChange={(event) => setAdjustForm((c) => ({ ...c, reason_note: event.target.value }))}
                             />
@@ -2918,7 +2934,7 @@ export default function StockIn() {
                         <div className="modal-actions modal-actions-center">
                             <button type="button" className="btn btn-ghost" onClick={() => setAdjustProduct(null)}>Cancel</button>
                             <button type="submit" className="btn btn-primary" disabled={adjustSaving}>
-                                {adjustSaving ? 'Applying…' : 'Apply adjustment'}
+                                {adjustSaving ? 'Applying…' : 'Apply'}
                             </button>
                         </div>
                     </form>
@@ -3046,13 +3062,9 @@ export default function StockIn() {
                             <input
                                 className="input mono"
                                 type="text"
-                                required
-                                maxLength={50}
+                                readOnly
+                                disabled
                                 value={receiveForm.sku}
-                                onChange={(event) => {
-                                    setReceiveField('sku', event.target.value);
-                                    setReceiveFieldErrors((prev) => ({ ...prev, sku: undefined }));
-                                }}
                             />
                         </label>
 

@@ -6,7 +6,6 @@ import ConfirmDialog from './ConfirmDialog.jsx';
 import MessageDialog from './MessageDialog.jsx';
 import { post, put, validationMessages } from '../lib/api.js';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { setDevMode, useDevMode } from '../lib/devMode.js';
 import { evaluatePasswordRequirements } from '../lib/passwordStrength.js';
 
 const sanitizeName = (value) => value.replace(/[^A-Za-zÑñ ]/g, '');
@@ -22,19 +21,6 @@ function maskEmail(email) {
     }
     return `${local[0]}${'*'.repeat(Math.max(4, local.length - 2))}${local[local.length - 1]}@${domain}`;
 }
-
-const SYSTEM_DATA_PAGES = [
-    { key: 'products', label: 'Stock Inventory & Products' },
-    { key: 'categories', label: 'Categories' },
-    { key: 'suppliers', label: 'Suppliers' },
-    { key: 'transactions', label: 'Transactions' },
-    { key: 'order_suggestions', label: 'Order Suggestions' },
-    { key: 'users', label: 'Users' },
-    { key: 'backups', label: 'Backups' },
-    { key: 'audit_logs', label: 'Audit Logs' },
-];
-
-const ALL_DATA_PAGE_KEYS = SYSTEM_DATA_PAGES.map((p) => p.key);
 
 const DATASET_SOURCES = [
     {
@@ -149,98 +135,17 @@ function DatasetChecklist({ selected, onChange, disabled, label }) {
     );
 }
 
-function PageChecklist({ selected, onChange, disabled, label }) {
-    const selectAllRef = useRef(null);
-    const allSelected = selected.length === SYSTEM_DATA_PAGES.length;
-    const someSelected = selected.length > 0 && !allSelected;
-
-    useEffect(() => {
-        if (selectAllRef.current) {
-            selectAllRef.current.indeterminate = someSelected;
-        }
-    }, [someSelected]);
-
-    function toggleAll() {
-        onChange(allSelected ? [] : [...ALL_DATA_PAGE_KEYS]);
-    }
-
-    function toggleOne(key) {
-        onChange(
-            selected.includes(key)
-                ? selected.filter((k) => k !== key)
-                : [...selected, key],
-        );
-    }
-
-    return (
-        <div className="field">
-            {label && <span className="field-label">{label}</span>}
-            <div className="sample-select-toolbar">
-                <label className="sample-select-all">
-                    <input
-                        ref={selectAllRef}
-                        type="checkbox"
-                        className="sample-checkbox"
-                        checked={allSelected}
-                        disabled={disabled}
-                        onChange={toggleAll}
-                    />
-                    <span>Select all ({SYSTEM_DATA_PAGES.length})</span>
-                </label>
-                <span className="muted sample-select-count">
-                    {selected.length} of {SYSTEM_DATA_PAGES.length} selected
-                </span>
-            </div>
-
-            <div className="table-shell sample-preview-shell">
-                <div className="table-wrap">
-                    <table className="table sample-preview-table settings-page-checklist">
-                        <tbody>
-                            {SYSTEM_DATA_PAGES.map((pageItem) => {
-                                const checked = selected.includes(pageItem.key);
-                                return (
-                                    <tr
-                                        key={pageItem.key}
-                                        className={`row-clickable${checked ? ' is-selected' : ''}`}
-                                        onClick={() => {
-                                            if (!disabled) toggleOne(pageItem.key);
-                                        }}
-                                    >
-                                        <td
-                                            className="sample-check-col"
-                                            onClick={(e) => e.stopPropagation()}
-                                        >
-                                            <input
-                                                type="checkbox"
-                                                className="sample-checkbox"
-                                                checked={checked}
-                                                disabled={disabled}
-                                                aria-label={`Select ${pageItem.label}`}
-                                                onChange={() => toggleOne(pageItem.key)}
-                                            />
-                                        </td>
-                                        <td>{pageItem.label}</td>
-                                    </tr>
-                                );
-                            })}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-        </div>
-    );
-}
-
 /**
  * Unified System Settings modal (vertical-tab / split-pane settings dialog).
  *
  * Left navigation rail with a vertical separator line switches between:
  *  - Account: edit the currently signed-in user's details & password
- *  - Clear All Data (Admin only): password-confirmed overall system data reset
+ *  - Restore Backup (Admin only): password-confirmed JSON backup restore
+ *  - Import Seed Dataset (Admin only): password-confirmed bundled dataset import
  *
  * Portaled to <body> so the overlay escapes the topbar's stacking context.
  */
-export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeChanged }) {
+export default function SystemDialog({ onClose, onSaved, onCleared }) {
     const { user, refresh } = useAuth();
     const isAdmin = user?.role === 'admin';
 
@@ -271,16 +176,6 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
     const [showPassword, setShowPassword] = useState(false);
     const [showConfirm, setShowConfirm] = useState(false);
 
-    // Clear All Data tab state (2-step wizard: 1 = verify password, 2 = select pages)
-    const [clearStep, setClearStep] = useState(1);
-    const [clearPages, setClearPages] = useState([...ALL_DATA_PAGE_KEYS]);
-    const [clearPassword, setClearPassword] = useState('');
-    const [showClearPassword, setShowClearPassword] = useState(false);
-    const [clearVerifying, setClearVerifying] = useState(false);
-    const [clearing, setClearing] = useState(false);
-    const [clearError, setClearError] = useState(null);
-    const [clearEmptyNotice, setClearEmptyNotice] = useState(null);
-
     // Restore Backup tab state (password-first wizard)
     const [restoreStep, setRestoreStep] = useState(1);
     const [restoreFile, setRestoreFile] = useState(null);
@@ -301,24 +196,9 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
     const [datasetError, setDatasetError] = useState(null);
     const [datasetConfirm, setDatasetConfirm] = useState(false);
 
-    // Dev Mode tab state (password-first wizard)
-    const devMode = useDevMode();
-    const [devStep, setDevStep] = useState(1);
-    const [devPassword, setDevPassword] = useState('');
-    const [showDevPassword, setShowDevPassword] = useState(false);
-    const [devVerifying, setDevVerifying] = useState(false);
-    const [devError, setDevError] = useState(null);
-    const [seedPages, setSeedPages] = useState([...ALL_DATA_PAGE_KEYS]);
-    const [seedingAll, setSeedingAll] = useState(false);
-    const [seedError, setSeedError] = useState(null);
-
-    const busy = saving || savingPassword || sendingPwCode || verifyingPwCode || clearing || clearVerifying || restoreVerifying || datasetVerifying || datasetImporting || devVerifying || seedingAll || restoring;
+    const busy = saving || savingPassword || sendingPwCode || verifyingPwCode || restoreVerifying || datasetVerifying || datasetImporting || restoring;
 
     useEffect(() => {
-        if (activeTab !== 'clear-all') {
-            setClearStep(1);
-            setClearError(null);
-        }
         if (activeTab !== 'restore') {
             setRestoreStep(1);
             setRestoreError(null);
@@ -326,11 +206,6 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
         if (activeTab !== 'import-dataset') {
             setDatasetStep(1);
             setDatasetError(null);
-        }
-        if (activeTab !== 'dev-mode') {
-            setDevStep(1);
-            setDevError(null);
-            setSeedError(null);
         }
     }, [activeTab]);
 
@@ -345,7 +220,7 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
 
         setDatasetVerifying(true);
         try {
-            await post('/api/system/dev-mode/verify', { password: datasetPassword });
+            await post('/api/system/verify-password', { password: datasetPassword });
             setDatasetStep(2);
         } catch (err) {
             setDatasetError(validationMessages(err)[0] ?? err.message ?? 'The password you entered is incorrect.');
@@ -394,7 +269,7 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
 
         setRestoreVerifying(true);
         try {
-            await post('/api/system/dev-mode/verify', { password: restorePassword });
+            await post('/api/system/verify-password', { password: restorePassword });
             setRestoreStep(2);
         } catch (err) {
             setRestoreError(validationMessages(err)[0] ?? err.message ?? 'The password you entered is incorrect.');
@@ -409,6 +284,10 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
 
         if (!restoreFile) {
             setRestoreError('Please choose a backup file (.json) to restore.');
+            return;
+        }
+        if (!restoreFile.name.toLowerCase().endsWith('.json')) {
+            setRestoreError('Backup file must be a .json file.');
             return;
         }
         if (!restorePassword.trim()) {
@@ -429,45 +308,6 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
         } finally {
             setRestoring(false);
         }
-    }
-
-    async function handleDevPasswordNext(event) {
-        event.preventDefault();
-        setDevError(null);
-
-        if (!devPassword.trim()) {
-            setDevError('Please enter your current password to confirm.');
-            return;
-        }
-
-        setDevVerifying(true);
-        try {
-            await post('/api/system/dev-mode/verify', { password: devPassword });
-            if (!devMode) {
-                setDevMode(true);
-                onDevModeChanged?.('Dev Mode is ON. Sample data options are now visible.');
-            }
-            setDevStep(3);
-        } catch (err) {
-            setDevError(validationMessages(err)[0] ?? err.message ?? 'The password you entered is incorrect.');
-        } finally {
-            setDevVerifying(false);
-        }
-    }
-
-    function handleDevToggle() {
-        setDevError(null);
-        setSeedError(null);
-        if (devMode) {
-            setDevMode(false);
-            setDevStep(1);
-            onDevModeChanged?.('Dev Mode is OFF. Sample data options are now hidden.');
-            return;
-        }
-        // Turning ON goes to the password confirmation view first.
-        setDevPassword('');
-        setShowDevPassword(false);
-        setDevStep(2);
     }
 
     const setField = (key) => (event) => {
@@ -596,80 +436,6 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
         }
     }
 
-    async function handleSeedAllSubmit() {
-        setSeedError(null);
-        if (seedPages.length === 0) {
-            setSeedError('Please select at least one page to add sample data.');
-            return;
-        }
-
-        setSeedingAll(true);
-        try {
-            const response = await post('/api/system/seed-all', { pages: seedPages });
-            onCleared?.(response?.message ?? 'Sample data added successfully.');
-        } catch (err) {
-            setSeedError(validationMessages(err)[0] ?? err.message ?? 'Could not add sample data.');
-        } finally {
-            setSeedingAll(false);
-        }
-    }
-
-    async function handleClearPasswordNext(event) {
-        event.preventDefault();
-        setClearError(null);
-
-        if (!clearPassword.trim()) {
-            setClearError('Please enter your current password to confirm.');
-            return;
-        }
-
-        setClearVerifying(true);
-        try {
-            await post('/api/system/dev-mode/verify', { password: clearPassword });
-            setClearStep(2);
-        } catch (err) {
-            setClearError(validationMessages(err)[0] ?? err.message ?? 'The password you entered is incorrect.');
-        } finally {
-            setClearVerifying(false);
-        }
-    }
-
-    async function handleClearAllSubmit(event) {
-        event.preventDefault();
-        setClearError(null);
-
-        if (clearPages.length === 0) {
-            setClearError('Please select at least one page to clear.');
-            return;
-        }
-
-        if (!clearPassword.trim()) {
-            setClearStep(1);
-            setClearError('Please enter your current password to confirm.');
-            return;
-        }
-
-        setClearing(true);
-        try {
-            const response = await post('/api/system/clear-all', {
-                password: clearPassword,
-                pages: clearPages,
-            });
-            if (response?.nothing_to_clear) {
-                setClearEmptyNotice({
-                    title: 'No data to clear',
-                    description: response?.message ?? 'There is no data to clear on the selected pages.',
-                });
-                return;
-            }
-            onCleared?.(response?.message ?? 'All system data has been cleared.');
-        } catch (err) {
-            setClearError(validationMessages(err)[0] ?? err.message ?? 'Could not clear system data.');
-        } finally {
-            setClearing(false);
-        }
-    }
-
     return createPortal(
         <>
             <Modal
@@ -679,7 +445,7 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
                 className="modal-system-settings"
                 loading={busy || sendingPwCode || verifyingPwCode || savingPassword}
                 onClose={() => {
-                    if (!busy && !clearEmptyNotice) onClose?.();
+                    if (!busy) onClose?.();
                 }}
             >
             <div className="settings-modal">
@@ -1361,14 +1127,6 @@ export default function SystemDialog({ onClose, onSaved, onCleared, onDevModeCha
                         await handleRestoreSubmit({ preventDefault() {} });
                         setRestoreConfirm(false);
                     }}
-                />
-            )}
-            {clearEmptyNotice && (
-                <MessageDialog
-                    tone="info"
-                    title={clearEmptyNotice.title}
-                    description={clearEmptyNotice.description}
-                    onClose={() => setClearEmptyNotice(null)}
                 />
             )}
             {datasetConfirm && (

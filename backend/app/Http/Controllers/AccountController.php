@@ -289,10 +289,11 @@ class AccountController extends Controller
             'name'     => ['required', 'string', 'max:100', 'regex:/^[A-Za-zÑñ]+(?: [A-Za-zÑñ]+)*$/'],
             'username' => ['required', 'string', 'min:3', 'max:255', 'regex:/^[A-Za-z0-9]+$/', Rule::unique('users', 'username')->ignore($ignoreId)],
             'email'    => ['required', 'email', 'max:255', Rule::unique('users', 'email')->ignore($ignoreId)],
-            'password' => [$cashier ? 'nullable' : 'required', 'string', 'min:8', 'max:30', 'confirmed'],
+            'password' => [$cashier ? 'nullable' : 'required', 'string', 'max:30', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/', 'confirmed'],
         ], [
             'name.regex' => 'Full name may only contain letters and spaces.',
             'username.regex' => 'Username may only contain letters and numbers, no special characters.',
+            'password.regex' => 'Password must be 8–30 characters and include uppercase, lowercase, a number, and a special character.',
         ]);
 
         $dupErrors = [];

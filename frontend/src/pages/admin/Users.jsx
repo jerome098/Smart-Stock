@@ -19,13 +19,14 @@ function generateStrongPassword() {
     const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
     const lower = 'abcdefghjkmnpqrstuvwxyz';
     const digits = '23456789';
-    const all = upper + lower + digits;
+    const special = '!@#$%^&*-_';
+    const all = upper + lower + digits + special;
     const pick = (pool) => {
         const buf = new Uint32Array(1);
         window.crypto.getRandomValues(buf);
         return pool[buf[0] % pool.length];
     };
-    const chars = [pick(upper), pick(lower), pick(digits)];
+    const chars = [pick(upper), pick(lower), pick(digits), pick(special)];
     while (chars.length < 12) {
         chars.push(pick(all));
     }
@@ -1399,7 +1400,7 @@ export default function Users() {
                         <div className="field field-password-fixed">
                             <span className="field-label">
                                 Default password
-                                <InfoTip text="Click 'Generate strong password' to create a 12-character password. Only the first 4 characters are shown here; the full password is emailed to the user and can be changed anytime." />
+                                <InfoTip text="Click 'Generate strong password' to create a 12-character password (8–30 chars with uppercase, lowercase, number, and special symbol). Only the first 4 characters are shown here; the full password is emailed to the user and can be changed anytime." />
                                 <span className="text-danger">*</span>
                             </span>
                             <input
@@ -1420,11 +1421,14 @@ export default function Users() {
                                         />
                                     ))}
                                 </div>
-                                {createForm.password && (
-                                    <span className="pw-meter-label is-strong is-crawling-label">
-                                        Strong
-                                    </span>
-                                )}
+                                {createForm.password && (() => {
+                                    const strength = evaluatePassword(createForm.password);
+                                    return (
+                                        <span className={`pw-meter-label ${strength.tone || 'is-strong'} is-crawling-label`}>
+                                            {strength.label || 'Strong'}
+                                        </span>
+                                    );
+                                })()}
                             </div>
                             <button
                                 type="button"
