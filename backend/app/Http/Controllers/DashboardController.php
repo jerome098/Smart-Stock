@@ -610,11 +610,11 @@ class DashboardController extends Controller
         $callback = function () use ($sales, $search, $channel, $dateFrom, $dateTo) {
             $detailHeaders = [
                 'Receipt No', 'Date', 'Channel', 'Cashier Name',
-                'Product', 'SKU', 'Qty', 'Unit Price', 'Line Total',
-                'Sale Total', 'Payment', 'Change',
+                'Product', 'SKU', 'Unit', 'Qty', 'Unit Price', 'Amount',
+                'Total Amount Due',
             ];
-            $numericCols = [6, 7, 8, 9, 10, 11];
-            $intCols = [6];
+            $numericCols = [7, 8, 9, 10];
+            $intCols = [7];
 
             $detailRows = [];
             foreach ($sales as $sale) {
@@ -626,10 +626,8 @@ class DashboardController extends Controller
                 if ($sale->items->isEmpty()) {
                     $detailRows[] = [
                         $receiptNo, $date, $channelLabel, $cashierName,
-                        '—', '—', 0, 0.0, 0.0,
+                        '—', '—', '—', 0, 0.0, 0.0,
                         (float) $sale->total_amount,
-                        (float) $sale->payment_amount,
-                        (float) $sale->change_amount,
                     ];
                     continue;
                 }
@@ -642,12 +640,11 @@ class DashboardController extends Controller
                         $cashierName,
                         $it->product?->name ?? '—',
                         $it->product?->sku ?? '—',
+                        $it->product?->receiving_unit ?? '—',
                         (int) $it->quantity,
                         (float) $it->unit_price,
                         (float) $it->line_total,
                         (float) $sale->total_amount,
-                        (float) $sale->payment_amount,
-                        (float) $sale->change_amount,
                     ];
                 }
             }
@@ -683,6 +680,9 @@ class DashboardController extends Controller
                 . '<Style ss:ID="Header"><Font ss:Bold="1"/><Interior ss:Color="#EEF2F7" ss:Pattern="Solid"/><Borders><Border ss:Position="Bottom" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style>'
                 . '<Style ss:ID="Currency"><NumberFormat ss:Format="#,##0.00"/></Style>'
                 . '<Style ss:ID="Int"><NumberFormat ss:Format="#,##0"/></Style>'
+                . '<Style ss:ID="TotalLabel"><Font ss:Bold="1"/><Interior ss:Color="#EEF2F7" ss:Pattern="Solid"/><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style>'
+                . '<Style ss:ID="TotalInt"><Font ss:Bold="1"/><Interior ss:Color="#EEF2F7" ss:Pattern="Solid"/><NumberFormat ss:Format="#,##0"/><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style>'
+                . '<Style ss:ID="TotalCurrency"><Font ss:Bold="1"/><Interior ss:Color="#EEF2F7" ss:Pattern="Solid"/><NumberFormat ss:Format="#,##0.00"/><Borders><Border ss:Position="Top" ss:LineStyle="Continuous" ss:Weight="1"/></Borders></Style>'
                 . '</Styles>' . "\n";
             echo '<Worksheet ss:Name="Transactions"><Table>' . "\n";
 
@@ -690,7 +690,7 @@ class DashboardController extends Controller
                 echo '<Column ss:AutoFitWidth="0" ss:Width="' . $w . '"/>' . "\n";
             }
 
-            echo '<Row><Cell ss:StyleID="Title"><Data ss:Type="String">Smart-Stock Transaction Summary</Data></Cell></Row>' . "\n";
+            echo '<Row><Cell ss:StyleID="Title"><Data ss:Type="String">Smart Stock - Transaction Report</Data></Cell></Row>' . "\n";
             echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Exported at</Data></Cell><Cell><Data ss:Type="String">' . $esc(now()->format('M d, Y g:i A')) . '</Data></Cell></Row>' . "\n";
             echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Filters</Data></Cell><Cell><Data ss:Type="String">' . $esc($filterText) . '</Data></Cell></Row>' . "\n";
             echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Total transactions</Data></Cell><Cell ss:StyleID="Int"><Data ss:Type="Number">' . $sales->count() . '</Data></Cell></Row>' . "\n";
@@ -716,6 +716,22 @@ class DashboardController extends Controller
                 }
                 echo '</Row>' . "\n";
             }
+
+            // Bottom TOTAL summary row (sums per-line Qty/Amount and unique-receipt Total Amount Due).
+            $totalQty = array_sum(array_map(static fn ($r) => (int) $r[7], $detailRows));
+            $totalAmount = array_sum(array_map(static fn ($r) => (float) $r[9], $detailRows));
+            $totalDue = (float) $sales->sum('total_amount');
+
+            echo '<Row>';
+            echo '<Cell ss:StyleID="TotalLabel"><Data ss:Type="String">TOTAL</Data></Cell>';
+            for ($c = 1; $c <= 6; $c++) {
+                echo '<Cell ss:StyleID="TotalLabel"><Data ss:Type="String"></Data></Cell>';
+            }
+            echo '<Cell ss:StyleID="TotalInt"><Data ss:Type="Number">' . $totalQty . '</Data></Cell>';
+            echo '<Cell ss:StyleID="TotalLabel"><Data ss:Type="String"></Data></Cell>';
+            echo '<Cell ss:StyleID="TotalCurrency"><Data ss:Type="Number">' . number_format($totalAmount, 2, '.', '') . '</Data></Cell>';
+            echo '<Cell ss:StyleID="TotalCurrency"><Data ss:Type="Number">' . number_format($totalDue, 2, '.', '') . '</Data></Cell>';
+            echo '</Row>' . "\n";
 
             echo '</Table></Worksheet></Workbook>';
         };

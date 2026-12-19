@@ -341,11 +341,12 @@ class UserController extends Controller
             'username' => ['required', 'string', 'min:3', 'max:255', 'regex:/^[A-Za-z0-9]+$/', Rule::unique('users', 'username')],
             'email'    => ['required', 'email', 'max:255', 'regex:/^[^@\s]+@gmail\.com$/i', Rule::unique('users', 'email')],
             'role'     => ['required', Rule::in(self::ROLES)],
-            'password' => ['nullable', 'string', 'min:8', 'max:30', 'confirmed'],
+            'password' => ['nullable', 'string', 'max:30', 'regex:/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/', 'confirmed'],
         ], [
             'name.regex' => 'Full name may only contain letters and spaces.',
             'username.regex' => 'Username may only contain letters and numbers, no special characters.',
             'email.regex' => 'Please use a Gmail address ending in @gmail.com.',
+            'password.regex' => 'Password must be 8–30 characters and include uppercase, lowercase, a number, and a special character.',
         ]);
 
         $this->assertNoDuplicateUser($data, null, false);
@@ -354,20 +355,22 @@ class UserController extends Controller
     }
 
     /**
-     * Generate a random 12-character alphanumeric password (uppercase, lowercase,
-     * and digits — no special characters) when none is supplied by the caller.
+     * Generate a random 12-character strong password (uppercase, lowercase,
+     * digits, and special symbol) when none is supplied by the caller.
      */
     private function generateStrongPassword(): string
     {
         $upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
         $lower = 'abcdefghjkmnpqrstuvwxyz';
         $digits = '23456789';
-        $all = $upper . $lower . $digits;
+        $special = '!@#$%^&*-_';
+        $all = $upper . $lower . $digits . $special;
 
         $chars = [
             $upper[random_int(0, strlen($upper) - 1)],
             $lower[random_int(0, strlen($lower) - 1)],
             $digits[random_int(0, strlen($digits) - 1)],
+            $special[random_int(0, strlen($special) - 1)],
         ];
 
         for ($i = count($chars); $i < 12; $i++) {

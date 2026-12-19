@@ -216,6 +216,9 @@ Route::middleware(['auth', EnsureAccountSetupComplete::class])->group(function (
         ->middleware(EnsureUserIsAdmin::class);
 
     // Backup restore and dataset import (Admin only, password-confirmed).
+    Route::post('/api/system/verify-password', [SystemResetController::class, 'verifyPassword'])
+        ->name('system.verifyPassword')
+        ->middleware(EnsureUserIsAdmin::class);
     Route::post('/api/system/restore-backup', [SystemResetController::class, 'restoreBackup'])
         ->name('system.restoreBackup')
         ->middleware(EnsureUserIsAdmin::class);

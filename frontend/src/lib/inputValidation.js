@@ -139,6 +139,20 @@ function validateInsertion(event) {
     validateTextForTarget(event, target, event.data);
 }
 
+function validatePaste(event) {
+    const target = event.target;
+    if (!isEditableInput(target) || target.disabled || target.readOnly) {
+        return;
+    }
+
+    const pastedText = event.clipboardData?.getData('text/plain') ?? '';
+    if (!pastedText) {
+        return;
+    }
+
+    validateTextForTarget(event, target, pastedText, { isPasteOrDrop: true });
+}
+
 function validateDrop(event) {
     const target = event.target;
     if (!isEditableInput(target) || target.disabled || target.readOnly) {
@@ -155,10 +169,12 @@ function validateDrop(event) {
 
 export function installInputValidation() {
     document.addEventListener('beforeinput', validateInsertion, true);
+    document.addEventListener('paste', validatePaste, true);
     document.addEventListener('drop', validateDrop, true);
 
     return () => {
         document.removeEventListener('beforeinput', validateInsertion, true);
+        document.removeEventListener('paste', validatePaste, true);
         document.removeEventListener('drop', validateDrop, true);
     };
 }

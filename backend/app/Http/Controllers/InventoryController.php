@@ -77,28 +77,27 @@ class InventoryController extends Controller
 
         $validated = $request->validate([
             'product_id' => ['nullable', 'integer', 'min:1'],
-            'new_product_name' => ['nullable', 'string', 'max:255'],
-            // Name typed into the Receive Stock modal for the product being
-            // received; ignored on the create path (that one uses new_product_name).
-            'product_name' => ['nullable', 'string', 'max:255'],
-            // Optional SKU: the auto-generated code for a NEW product, or a
-            // correction to an existing product's code.
-            'custom_sku' => ['nullable', 'string', 'max:50'],
-            // Optional category for a NEW product; defaults to Uncategorized.
-            'custom_category' => ['nullable', 'string', 'max:100'],
+            'new_product_name' => ['nullable', 'string', 'max:255', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\'\+"#]+$/u'],
+            'product_name' => ['nullable', 'string', 'max:255', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\'\+"#]+$/u'],
+            'custom_sku' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z0-9\-_]+$/'],
+            'custom_category' => ['nullable', 'string', 'max:100', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\']+$/u'],
             'supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
             'current_stock' => ['nullable', 'integer', 'min:0'],
             'reorder_threshold' => ['nullable', 'integer', 'min:0'],
             'quantity_received' => ['required', 'integer', 'min:1'],
             'defect_quantity' => ['nullable', 'integer', 'min:0'],
             'restock_if_exists' => ['nullable', 'boolean'],
-            // The Receiving Unit dropdown pre-selects the product's configured
-            // unit, so this is normally automatic. An override is a deliberate
-            // choice by the admin and is recorded on the transaction as-is;
-            // when absent the server derives it from the product.
-            'unit_of_measure' => ['nullable', 'string', 'max:20'],
-            'po_number' => ['nullable', 'string', 'max:50'],
-            'note' => ['nullable', 'string', 'max:255'],
+            'unit_of_measure' => ['nullable', 'string', 'max:20', 'regex:/^[A-Za-z0-9 \-\/]+$/'],
+            'po_number' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z0-9\-\/]+$/'],
+            'note' => ['nullable', 'string', 'max:255', 'regex:/^[\p{L}\p{N}\s&\-\/\(\)\.,\':;+"]+$/u'],
+        ], [
+            'new_product_name.regex' => 'Product name contains disallowed special characters.',
+            'product_name.regex' => 'Product name contains disallowed special characters.',
+            'custom_sku.regex' => 'SKU may only contain letters, numbers, hyphens, and underscores.',
+            'custom_category.regex' => 'Category name contains disallowed special characters.',
+            'unit_of_measure.regex' => 'Unit of measure contains disallowed special characters.',
+            'po_number.regex' => 'PO number may only contain letters, numbers, hyphens, and slashes.',
+            'note.regex' => 'Note contains disallowed special characters.',
         ]);
         $validated['supplier_id'] = $validated['supplier_id'] ?? null;
         $validated['po_number'] = trim((string) ($validated['po_number'] ?? '')) ?: null;
@@ -222,9 +221,7 @@ class InventoryController extends Controller
                 if ($typedName !== '' && $typedName !== $product->name) {
                     $product->name = $typedName;
                 }
-                if ($customSku !== '' && $customSku !== (string) $product->sku) {
-                    $product->sku = $customSku;
-                }
+                // SKU is immutable once the product exists (panel recommendation).
                 if (array_key_exists('current_stock', $validated) && $validated['current_stock'] !== null) {
                     $editedOnHand = (int) $validated['current_stock'];
                     if ($editedOnHand !== (int) $product->current_stock) {
@@ -436,13 +433,18 @@ class InventoryController extends Controller
         }
 
         $validated = $request->validate([
-            'name' => 'required|string|max:255',
-            'sku' => ['nullable', 'string', 'max:50', Rule::unique('products', 'sku')],
-            'category' => 'nullable|string',
+            'name' => ['required', 'string', 'max:255', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\'\+"#]+$/u'],
+            'sku' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z0-9\-_]+$/', Rule::unique('products', 'sku')],
+            'category' => ['nullable', 'string', 'max:100', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\']+$/u'],
             'price' => 'required|numeric|min:0',
             'current_stock' => 'required|integer|min:0',
             'reorder_threshold' => 'required|integer|min:0',
-            'receiving_unit' => 'nullable|string|max:20',
+            'receiving_unit' => ['nullable', 'string', 'max:20', 'regex:/^[A-Za-z0-9 \-\/]+$/'],
+        ], [
+            'name.regex' => 'Product name contains disallowed special characters.',
+            'sku.regex' => 'SKU may only contain letters, numbers, hyphens, and underscores.',
+            'category.regex' => 'Category name contains disallowed special characters.',
+            'receiving_unit.regex' => 'Receiving unit contains disallowed special characters.',
         ]);
 
         // A blank SKU gets a document-style code (e.g. "EXA-001") so items never
@@ -482,13 +484,16 @@ class InventoryController extends Controller
         }
 
         $validated = $request->validate([
-            'name' => 'sometimes|string|max:255',
-            'sku' => ['sometimes', 'string', 'max:50', Rule::unique('products', 'sku')->ignore($product->id)],
-            'category' => 'sometimes|nullable|string',
+            'name' => ['sometimes', 'string', 'max:255', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\'\+"#]+$/u'],
+            'category' => ['sometimes', 'nullable', 'string', 'max:100', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\']+$/u'],
             'price' => 'sometimes|numeric|min:0',
             'current_stock' => 'sometimes|integer|min:0',
             'reorder_threshold' => 'sometimes|integer|min:0',
-            'receiving_unit' => 'sometimes|nullable|string|max:20',
+            'receiving_unit' => ['sometimes', 'nullable', 'string', 'max:20', 'regex:/^[A-Za-z0-9 \-\/]+$/'],
+        ], [
+            'name.regex' => 'Product name contains disallowed special characters.',
+            'category.regex' => 'Category name contains disallowed special characters.',
+            'receiving_unit.regex' => 'Receiving unit contains disallowed special characters.',
         ]);
 
         $product->update($validated);
@@ -513,15 +518,18 @@ class InventoryController extends Controller
 
         $validated = $request->validate([
             'id' => ['required', 'integer'],
-            'name' => 'required|string|max:255',
-            'sku' => ['required', 'string', 'max:50', Rule::unique('products', 'sku')->ignore($request->input('id'))],
-            'category' => $publishing ? 'required|string|max:100' : 'nullable|string',
+            'name' => ['required', 'string', 'max:255', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\'\+"#]+$/u'],
+            'category' => $publishing ? ['required', 'string', 'max:100', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\']+$/u'] : ['nullable', 'string', 'max:100', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\']+$/u'],
             'price' => $publishing ? 'required|numeric|gt:0' : 'required|numeric|min:0',
             'current_stock' => 'required|integer|min:0',
             'reorder_threshold' => 'required|integer|min:0',
-            'receiving_unit' => $publishing ? 'required|string|max:20' : 'nullable|string|max:20',
+            'receiving_unit' => $publishing ? ['required', 'string', 'max:20', 'regex:/^[A-Za-z0-9 \-\/]+$/'] : ['nullable', 'string', 'max:20', 'regex:/^[A-Za-z0-9 \-\/]+$/'],
             'supplier_id' => ['nullable', 'integer', 'exists:suppliers,id'],
             'is_listed' => ['sometimes', 'boolean'],
+        ], [
+            'name.regex' => 'Product name contains disallowed special characters.',
+            'category.regex' => 'Category name contains disallowed special characters.',
+            'receiving_unit.regex' => 'Receiving unit contains disallowed special characters.',
         ]);
 
         $product = Product::find($validated['id']);
@@ -890,10 +898,18 @@ public function getProducts(Request $request): JsonResponse
         $validated = $request->validate([
             'product_id' => ['required', 'integer'],
             'reason' => ['required', 'string', 'in:damaged,lost,internal_transfer,correction'],
-            'reason_note' => ['nullable', 'string', 'max:255'],
+            'reason_note' => [
+                'nullable',
+                'required_if:reason,correction,internal_transfer',
+                'string',
+                'max:255',
+                'regex:/^[\p{L}\p{N}\s&\-\/\(\)\.,\':;+"]+$/u',
+            ],
             'delta' => ['required', 'integer', 'min:1'],
         ], [
             'delta.min' => 'Quantity must be at least 1.',
+            'reason_note.required_if' => 'Please enter a note explaining this stock correction or internal transfer.',
+            'reason_note.regex' => 'Note contains disallowed special characters.',
         ]);
 
         $product = Product::find($validated['product_id']);

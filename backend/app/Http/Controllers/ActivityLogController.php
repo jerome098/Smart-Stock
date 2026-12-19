@@ -81,7 +81,15 @@ class ActivityLogController extends Controller
         // Optional comma-separated action filter, e.g. ?actions=stock_received,stock_adjusted
         $actions = array_filter(array_map('trim', explode(',', $request->query('actions', ''))));
 
-        $query = ActivityLog::with('user:id,name,role')->latest();
+        // Keep Recent Activity scoped to the signed-in user and within the
+        // rolling 1-month window (e.g. on Dec 19, Nov 19 and older are hidden
+        // while Nov 20+ remain visible; Audit Logs keeps the full history).
+        $cutoff = now()->subMonthNoOverflow()->addDay()->startOfDay();
+
+        $query = ActivityLog::with('user:id,name,role')
+            ->where('user_id', Auth::id())
+            ->where('created_at', '>=', $cutoff)
+            ->latest();
         if (!empty($actions)) {
             $query->whereIn('action', $actions);
         } else {
@@ -205,7 +213,9 @@ class ActivityLogController extends Controller
             ], 422);
         }
 
-        $deleted = ActivityLog::whereIn('action', $actions)->delete();
+        $deleted = ActivityLog::where('user_id', Auth::id())
+            ->whereIn('action', $actions)
+            ->delete();
 
         return response()->json([
             'message' => 'Activity log cleared.',

@@ -55,8 +55,11 @@ class CategoryController extends Controller
         }
 
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:100', Rule::unique('categories', 'name')],
-            'description' => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:100', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\']+$/u', Rule::unique('categories', 'name')],
+            'description' => ['required', 'string', 'max:255', 'regex:/^[\p{L}\p{N}\s&\-\/\(\)\.,\':;+"]+$/u'],
+        ], [
+            'name.regex' => 'Category name contains disallowed special characters.',
+            'description.regex' => 'Category description contains disallowed special characters.',
         ]);
 
         if (Category::whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim($validated['name']))])->exists()) {
@@ -101,8 +104,11 @@ class CategoryController extends Controller
         }
 
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:100', Rule::unique('categories', 'name')->ignore($category->id)],
-            'description' => ['required', 'string', 'max:255'],
+            'name' => ['required', 'string', 'max:100', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\']+$/u', Rule::unique('categories', 'name')->ignore($category->id)],
+            'description' => ['required', 'string', 'max:255', 'regex:/^[\p{L}\p{N}\s&\-\/\(\)\.,\':;+"]+$/u'],
+        ], [
+            'name.regex' => 'Category name contains disallowed special characters.',
+            'description.regex' => 'Category description contains disallowed special characters.',
         ]);
 
         if (Category::where('id', '!=', $category->id)->whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim($validated['name']))])->exists()) {
