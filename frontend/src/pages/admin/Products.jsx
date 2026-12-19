@@ -2558,10 +2558,10 @@ export default function Products() {
                                         <span className="field-label">Product name <span className="text-danger">*</span></span>
                                         <input type="text" required maxLength={255} placeholder="e.g. Cordless Drill 18V" value={editForm.name} onChange={(event) => setEditForm((c) => ({ ...c, name: event.target.value }))} />
                                     </label>
-                                    <label className="field">
+                                    <div className="field">
                                         <span className="field-label">Item Code</span>
-                                        <input type="text" className="mono" readOnly disabled value={editForm.sku} />
-                                    </label>
+                                        <div className="readonly-field mono">{editForm.sku || '—'}</div>
+                                    </div>
                                 </div>
                                 <div className="field-row">
                                     <label className="field">

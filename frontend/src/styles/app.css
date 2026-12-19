@@ -3217,6 +3217,15 @@ body:has(.app-shell) .modal:has(form, input, select, textarea):not(.modal-receiv
     user-select: text;
 }
 
+.field input:disabled,
+.field input[readonly],
+.field textarea:disabled,
+.field textarea[readonly] {
+    background: var(--bg-soft);
+    border-color: var(--border);
+    cursor: default;
+}
+
 /* "Change password" block inside the account modal: separated from the
    profile fields by a soft divider, with a stacked title + helper line. */
 .account-section {
