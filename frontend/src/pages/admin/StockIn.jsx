@@ -3057,27 +3057,15 @@ export default function StockIn() {
                             )}
                         </label>
 
-                        <label className="field">
+                        <div className="field">
                             <span>SKU code</span>
-                            <input
-                                className="input mono"
-                                type="text"
-                                readOnly
-                                disabled
-                                value={receiveForm.sku}
-                            />
-                        </label>
+                            <div className="readonly-field mono">{receiveForm.sku || '—'}</div>
+                        </div>
 
                         {receiveForm.dataset_code && (
                             <div className="field">
                                 <span>Code (from dataset)</span>
-                                <input
-                                    className="input mono"
-                                    type="text"
-                                    value={receiveForm.dataset_code}
-                                    readOnly
-                                    disabled
-                                />
+                                <div className="readonly-field mono">{receiveForm.dataset_code}</div>
                             </div>
                         )}
 
