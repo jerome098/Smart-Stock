@@ -270,6 +270,7 @@ class PosCheckoutController extends Controller
                 $saleItemsData[] = [
                     'product_id' => $product->id,
                     'name' => $product->name,
+                    'unit' => $product->sell_unit ?? 'pc',
                     'quantity' => $cartItem['quantity'],
                     'unit_price' => $unitPrice,
                     'line_total' => $lineTotal,
@@ -327,10 +328,25 @@ class PosCheckoutController extends Controller
 
             $this->notifyLowStockProducts(array_column($saleItemsData, 'product_id'));
 
+            $receiptNo = 'SS-' . str_pad((string) $sale->id, 6, '0', STR_PAD_LEFT);
+            try {
+                BrevoMailer::sendSaleInvoice(
+                    $user,
+                    $receiptNo,
+                    'cash',
+                    (float) $totalAmount,
+                    (float) $paymentAmount,
+                    (float) $changeAmount,
+                    $saleItemsData
+                );
+            } catch (\Throwable) {
+                // Best-effort sales invoice email to the transaction actor.
+            }
+
             return response()->json([
                 'message' => 'Checkout completed successfully.',
                 'sale_id' => $sale->id,
-                'receipt_no' => 'SS-' . str_pad((string) $sale->id, 6, '0', STR_PAD_LEFT),
+                'receipt_no' => $receiptNo,
                 'channel' => $sale->channel,
                 'payment_method' => $sale->payment_method ?? 'cash',
                 'payment_reference' => $sale->payment_reference,
@@ -584,6 +600,7 @@ class PosCheckoutController extends Controller
                 $saleItemsData[] = [
                     'product_id' => $product->id,
                     'name' => $product->name,
+                    'unit' => $product->sell_unit ?? 'pc',
                     'quantity' => $cartItem['quantity'],
                     'unit_price' => $unitPrice,
                     'line_total' => $lineTotal,
@@ -622,10 +639,25 @@ class PosCheckoutController extends Controller
 
             $this->notifyLowStockProducts(array_column($saleItemsData, 'product_id'));
 
+            $receiptNo = 'SS-' . str_pad((string) $sale->id, 6, '0', STR_PAD_LEFT);
+            try {
+                BrevoMailer::sendSaleInvoice(
+                    $user,
+                    $receiptNo,
+                    'gcash',
+                    (float) $subtotal,
+                    (float) $subtotal,
+                    0.0,
+                    $saleItemsData
+                );
+            } catch (\Throwable) {
+                // Best-effort sales invoice email to the transaction actor.
+            }
+
             $payload = [
                 'message' => 'GCash payment completed successfully.',
                 'sale_id' => $sale->id,
-                'receipt_no' => 'SS-' . str_pad((string) $sale->id, 6, '0', STR_PAD_LEFT),
+                'receipt_no' => $receiptNo,
                 'channel' => $sale->channel,
                 'payment_method' => 'gcash',
                 'payment_reference' => $invoiceId,

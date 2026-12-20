@@ -80,7 +80,6 @@ function findSimilarSupplier(name, suppliers, ignoreId = null) {
 
     return suppliers.find((s) => {
         if (ignoreId !== null && s.id === ignoreId) return false;
-        if (s.is_active === false) return false;
         const otherKey = normalizeSupplierKey(s.name);
         const otherSingular = normalizeSupplierSingularKey(s.name);
         if (key === otherKey || singularKey === otherSingular) return true;
@@ -942,7 +941,7 @@ export default function Suppliers() {
                             >
                                 <option value="">All statuses</option>
                                 <option value="active">Active</option>
-                                <option value="deactivated">Deactivated</option>
+                                <option value="deactivated">Inactive</option>
                             </select>
                         </label>
                         <label className="field">
@@ -1355,6 +1354,7 @@ export default function Suppliers() {
                             <input
                                 type="text"
                                 required
+                                data-allow-special="true"
                                 className="input"
                                 maxLength={255}
                                 placeholder={supPlaceholder.name}
@@ -1421,6 +1421,7 @@ export default function Suppliers() {
                                                                 type="text"
                                                                 required
                                                                 inputMode="numeric"
+                                                                data-allow-special="true"
                                                                 className="choice-item-input"
                                                                 style={{ flex: 1 }}
                                                                 maxLength={13}
@@ -1468,6 +1469,7 @@ export default function Suppliers() {
                                 <input
                                     type="text"
                                     required
+                                    data-allow-special="true"
                                     maxLength={255}
                                     value={editForm.name}
                                     onChange={(e) => setEditForm((c) => ({ ...c, name: e.target.value }))}
@@ -1501,6 +1503,7 @@ export default function Suppliers() {
                                     type="text"
                                     required
                                     inputMode="numeric"
+                                    data-allow-special="true"
                                     maxLength={13}
                                     value={editForm.phone}
                                     onChange={(e) => setEditForm((c) => ({ ...c, phone: formatPhoneNumber(e.target.value) }))}

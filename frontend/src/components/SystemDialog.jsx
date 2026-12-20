@@ -4,7 +4,7 @@ import Modal from './Modal.jsx';
 import InfoTip from './InfoTip.jsx';
 import ConfirmDialog from './ConfirmDialog.jsx';
 import MessageDialog from './MessageDialog.jsx';
-import { post, put, validationMessages } from '../lib/api.js';
+import { get, post, put, validationMessages } from '../lib/api.js';
 import { useAuth } from '../auth/AuthContext.jsx';
 import { evaluatePasswordRequirements } from '../lib/passwordStrength.js';
 
@@ -196,7 +196,23 @@ export default function SystemDialog({ onClose, onSaved, onCleared }) {
     const [datasetError, setDatasetError] = useState(null);
     const [datasetConfirm, setDatasetConfirm] = useState(false);
 
-    const busy = saving || savingPassword || sendingPwCode || verifyingPwCode || restoreVerifying || datasetVerifying || datasetImporting || restoring;
+    // SS-292 / SS-299: Admin-only Selective Data Clearing state
+    const [clearStep, setClearStep] = useState(1); // 1 = select areas, 2 = review + acknowledge + password
+    const [clearAvailableAreas, setClearAvailableAreas] = useState([]);
+    const [clearAreasLoading, setClearAreasLoading] = useState(false);
+    const [clearSelectedAreas, setClearSelectedAreas] = useState([]);
+    const [clearPreview, setClearPreview] = useState(null);
+    const [clearPreviewLoading, setClearPreviewLoading] = useState(false);
+    const [clearAcknowledged, setClearAcknowledged] = useState(false);
+    const [clearPasswordModalOpen, setClearPasswordModalOpen] = useState(false);
+    const [clearPassword, setClearPassword] = useState('');
+    const [showClearPassword, setShowClearPassword] = useState(false);
+    const [clearVerifying, setClearVerifying] = useState(false);
+    const [clearExecuting, setClearExecuting] = useState(false);
+    const [clearError, setClearError] = useState(null);
+    const [clearConfirm, setClearConfirm] = useState(false);
+
+    const busy = saving || savingPassword || sendingPwCode || verifyingPwCode || restoreVerifying || datasetVerifying || datasetImporting || restoring || clearPreviewLoading || clearVerifying || clearExecuting;
 
     useEffect(() => {
         if (activeTab !== 'restore') {
@@ -207,7 +223,107 @@ export default function SystemDialog({ onClose, onSaved, onCleared }) {
             setDatasetStep(1);
             setDatasetError(null);
         }
-    }, [activeTab]);
+        if (activeTab !== 'selective-clear') {
+            setClearStep(1);
+            setClearPreview(null);
+            setClearAcknowledged(false);
+            setClearPasswordModalOpen(false);
+            setClearPassword('');
+            setClearError(null);
+        } else if (isAdmin && clearAvailableAreas.length === 0 && !clearAreasLoading) {
+            setClearAreasLoading(true);
+            get('/api/system/selective-clear/areas')
+                .then((res) => setClearAvailableAreas(res?.areas ?? []))
+                .catch((err) => setClearError(err.message ?? 'Could not load data areas.'))
+                .finally(() => setClearAreasLoading(false));
+        }
+    }, [activeTab, isAdmin]);
+
+    function toggleClearArea(key) {
+        setClearSelectedAreas((prev) => (
+            prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key]
+        ));
+        setClearError(null);
+    }
+
+    async function handleClearPreviewNext() {
+        setClearError(null);
+        if (clearSelectedAreas.length === 0) {
+            setClearError('Please select at least one operational data area.');
+            return;
+        }
+        setClearPreviewLoading(true);
+        try {
+            const preview = await post('/api/system/selective-clear/preview', {
+                areas: clearSelectedAreas,
+            });
+            setClearPreview(preview);
+            setClearAcknowledged(false);
+            setClearPassword('');
+            setClearStep(2);
+        } catch (err) {
+            setClearError(validationMessages(err)[0] ?? err.message ?? 'Could not preview selected data areas.');
+        } finally {
+            setClearPreviewLoading(false);
+        }
+    }
+
+    function handleClearOpenPasswordModal(event) {
+        event.preventDefault();
+        setClearError(null);
+        if (!clearPreview?.can_proceed) {
+            setClearError(clearPreview?.dependency_warnings?.[0] ?? 'Resolve dependency warnings before proceeding.');
+            return;
+        }
+        if (!clearAcknowledged) {
+            setClearError('Please acknowledge the review and dependency warnings before proceeding.');
+            return;
+        }
+        setClearPassword('');
+        setShowClearPassword(false);
+        setClearPasswordModalOpen(true);
+    }
+
+    async function handleClearVerifyPassword(event) {
+        event.preventDefault();
+        setClearError(null);
+        if (!clearPassword.trim()) {
+            setClearError('Please enter your current Admin password.');
+            return;
+        }
+        setClearVerifying(true);
+        try {
+            await post('/api/system/verify-password', { password: clearPassword });
+            setClearPasswordModalOpen(false);
+            setClearConfirm(true);
+        } catch (err) {
+            setClearError(validationMessages(err)[0] ?? err.message ?? 'The password you entered is incorrect.');
+        } finally {
+            setClearVerifying(false);
+        }
+    }
+
+    async function handleSelectiveClearExecute() {
+        setClearExecuting(true);
+        setClearError(null);
+        try {
+            const response = await post('/api/system/selective-clear', {
+                areas: clearSelectedAreas,
+                review_acknowledged: true,
+                final_confirmed: true,
+                password: clearPassword,
+            });
+            onClose();
+            onSaved?.(response?.message ?? 'Selected operational data cleared successfully.');
+            window.dispatchEvent(new CustomEvent('smartstock:data-restored', {
+                detail: { type: 'selective-clear', areas: clearSelectedAreas },
+            }));
+        } catch (err) {
+            setClearError(validationMessages(err)[0] ?? err.message ?? 'Could not clear selected data.');
+        } finally {
+            setClearExecuting(false);
+        }
+    }
 
     async function handleDatasetPasswordNext(event) {
         event.preventDefault();
@@ -510,6 +626,24 @@ export default function SystemDialog({ onClose, onSaved, onCleared }) {
                                     <path d="M3 12a9 3 0 0 0 18 0" />
                                 </svg>
                                 <span>Import Seed Dataset</span>
+                            </button>
+                        )}
+
+                        {isAdmin && (
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={activeTab === 'selective-clear'}
+                                className={`settings-tab${activeTab === 'selective-clear' ? ' is-active' : ''}`}
+                                disabled={busy}
+                                onClick={() => setActiveTab('selective-clear')}
+                            >
+                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                    <path d="M3 6h18" />
+                                    <path d="M8 6V4h8v2" />
+                                    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                                </svg>
+                                <span>Selective Data Clearing</span>
                             </button>
                         )}
 
@@ -1111,6 +1245,158 @@ export default function SystemDialog({ onClose, onSaved, onCleared }) {
                         </div>
                     )}
 
+                    {activeTab === 'selective-clear' && isAdmin && (
+                        <div className="settings-pane" role="tabpanel" aria-label="Selective Data Clearing">
+                            <header className="settings-pane-head">
+                                <h3>Selective Data Clearing</h3>
+                                <p>
+                                    Choose specific operational data areas to clear. Protected accounts, roles, system configuration, and audit history are never affected.
+                                </p>
+                            </header>
+
+                            {clearStep === 1 && (
+                                <div className="form">
+                                    {clearAreasLoading ? (
+                                        <p className="muted">Loading operational data areas…</p>
+                                    ) : (
+                                        <div
+                                            className="settings-choice-list"
+                                            style={{
+                                                display: 'grid',
+                                                gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))',
+                                                gap: 8,
+                                                maxHeight: '48vh',
+                                                overflowY: 'auto',
+                                                paddingRight: 4,
+                                            }}
+                                        >
+                                            {clearAvailableAreas.map((area) => {
+                                                const checked = clearSelectedAreas.includes(area.key);
+                                                return (
+                                                    <label
+                                                        key={area.key}
+                                                        className={`settings-choice-card${checked ? ' is-selected' : ''}`}
+                                                        style={{ display: 'flex', alignItems: 'flex-start', gap: 8, padding: '9px 10px', border: '1px solid var(--border, #e2e8f0)', borderRadius: 8, cursor: 'pointer' }}
+                                                    >
+                                                        <input
+                                                            type="checkbox"
+                                                            checked={checked}
+                                                            onChange={() => toggleClearArea(area.key)}
+                                                        />
+                                                        <div>
+                                                            <div style={{ fontWeight: 600, fontSize: 13 }}>{area.label}</div>
+                                                            <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.35 }}>{area.description}</div>
+                                                        </div>
+                                                    </label>
+                                                );
+                                            })}
+                                        </div>
+                                    )}
+
+                                    <div className="modal-actions modal-actions-end">
+                                        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={clearPreviewLoading}>
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-primary"
+                                            disabled={clearPreviewLoading || clearSelectedAreas.length === 0}
+                                            onClick={handleClearPreviewNext}
+                                        >
+                                            {clearPreviewLoading ? 'Checking…' : 'Review Selection'}
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+
+                            {clearStep === 2 && clearPreview && (
+                                <form className="form" onSubmit={handleClearOpenPasswordModal}>
+                                    <div className="table-shell sample-preview-shell">
+                                        <div className="table-wrap">
+                                            <table className="table sample-preview-table">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Selected Data Area</th>
+                                                        <th>Estimated Records</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    {(clearPreview.areas ?? []).map((area) => (
+                                                        <tr key={area.key}>
+                                                            <td>
+                                                                <strong>{area.label}</strong>
+                                                                <div className="muted" style={{ fontSize: 12 }}>{area.description}</div>
+                                                            </td>
+                                                            <td><strong>{area.estimated_count}</strong></td>
+                                                        </tr>
+                                                    ))}
+                                                    <tr>
+                                                        <td><strong>Total Affected Records</strong></td>
+                                                        <td><strong>{clearPreview.total_estimated_count ?? 0}</strong></td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+
+                                    {Array.isArray(clearPreview.dependency_warnings) && clearPreview.dependency_warnings.length > 0 && (
+                                        <div className="settings-danger-box">
+                                            <span className="settings-danger-icon" aria-hidden="true">
+                                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                    <path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0Z M12 9v4 M12 17h.01" />
+                                                </svg>
+                                            </span>
+                                            <div>
+                                                {clearPreview.dependency_warnings.map((w, i) => (
+                                                    <p key={i} style={{ margin: i > 0 ? '6px 0 0' : 0 }}>{w}</p>
+                                                ))}
+                                            </div>
+                                        </div>
+                                    )}
+
+                                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer' }}>
+                                        <input
+                                            type="checkbox"
+                                            checked={clearAcknowledged}
+                                            disabled={!clearPreview.can_proceed || clearExecuting}
+                                            onChange={(e) => {
+                                                setClearAcknowledged(e.target.checked);
+                                                setClearError(null);
+                                            }}
+                                        />
+                                        <span>
+                                            I have reviewed the selected data areas, estimated record counts, and dependency warnings, and understand that cleared records cannot be recovered.
+                                        </span>
+                                    </label>
+
+                                    <div className="modal-actions modal-actions-end">
+                                        <button
+                                            type="button"
+                                            className="btn btn-ghost"
+                                            onClick={() => {
+                                                setClearStep(1);
+                                                setClearError(null);
+                                            }}
+                                            disabled={clearExecuting}
+                                        >
+                                            Back
+                                        </button>
+                                        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={clearExecuting}>
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="submit"
+                                            className="btn btn-danger"
+                                            disabled={!clearPreview.can_proceed || !clearAcknowledged || clearExecuting}
+                                        >
+                                            Proceed
+                                        </button>
+                                    </div>
+                                </form>
+                            )}
+                        </div>
+                    )}
+
                 </div>
             </div>
         </Modal>
@@ -1144,15 +1430,92 @@ export default function SystemDialog({ onClose, onSaved, onCleared }) {
                     }}
                 />
             )}
-            {(accountError || restoreError || datasetError) && (
+            {clearPasswordModalOpen && (
+                <Modal
+                    title="Verify Admin Password"
+                    subtitle="Re-enter your current Admin password before proceeding to final confirmation."
+                    loading={clearVerifying}
+                    onClose={() => {
+                        if (!clearVerifying) {
+                            setClearPasswordModalOpen(false);
+                            setClearError(null);
+                        }
+                    }}
+                >
+                    <form className="form" onSubmit={handleClearVerifyPassword}>
+                        <label className="field">
+                            <span className="field-label">Enter your password <span className="text-danger">*</span></span>
+                            <div className="input-with-action">
+                                <input
+                                    type={showClearPassword ? 'text' : 'password'}
+                                    data-allow-special="true"
+                                    required
+                                    autoFocus
+                                    disabled={clearVerifying}
+                                    value={clearPassword}
+                                    onChange={(e) => {
+                                        setClearPassword(e.target.value);
+                                        setClearError(null);
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    className="input-action"
+                                    onClick={() => setShowClearPassword((v) => !v)}
+                                    disabled={clearVerifying}
+                                >
+                                    {showClearPassword ? 'Hide' : 'Show'}
+                                </button>
+                            </div>
+                        </label>
+                        <div className="modal-actions modal-actions-end">
+                            <button
+                                type="button"
+                                className="btn btn-ghost"
+                                disabled={clearVerifying}
+                                onClick={() => {
+                                    setClearPasswordModalOpen(false);
+                                    setClearError(null);
+                                }}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="submit"
+                                className="btn btn-primary"
+                                disabled={clearVerifying || !clearPassword.trim()}
+                            >
+                                {clearVerifying ? 'Verifying…' : 'Confirm'}
+                            </button>
+                        </div>
+                    </form>
+                </Modal>
+            )}
+            {clearConfirm && (
+                <ConfirmDialog
+                    tone="danger"
+                    title="Confirm Selective Data Clearing?"
+                    description={`You are about to permanently clear ${clearPreview?.total_estimated_count ?? 0} record(s) across: ${(clearPreview?.areas ?? []).map((a) => a.label).join(', ')}. Protected accounts, roles, system configuration, and audit history will remain intact.`}
+                    confirmLabel="Clear Selected Data"
+                    cancelLabel="Cancel"
+                    loading={clearExecuting}
+                    onCancel={() => setClearConfirm(false)}
+                    onConfirm={async () => {
+                        await handleSelectiveClearExecute();
+                        setClearConfirm(false);
+                    }}
+                />
+            )}
+            {(accountError || restoreError || datasetError || clearError) && (
                 <MessageDialog
                     tone="danger"
                     title="Action failed"
-                    description={accountError || restoreError || datasetError}
+                    description={accountError || restoreError || datasetError || clearError}
                     onClose={() => {
                         setAccountError(null);
                         setRestoreError(null);
                         setDatasetError(null);
+                        setClearError(null);
                     }}
                 />
             )}

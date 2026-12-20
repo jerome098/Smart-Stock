@@ -18,7 +18,7 @@ import SampleDataModal from '../../components/SampleDataModal.jsx';
 import DevOnly from '../../components/DevOnly.jsx';
 import { del, get, post, put, validationMessages } from '../../lib/api.js';
 import { notifyConnectedNav } from '../../lib/navBadges.js';
-import { evaluatePassword } from '../../lib/passwordStrength.js';
+import { evaluatePasswordRequirements } from '../../lib/passwordStrength.js';
 
 const EMPTY_CREATE = { name: '', username: '', email: '', role: 'cashier', password: '', password_confirmation: '' };
 const PER_PAGE = 6;
@@ -1471,10 +1471,13 @@ export default function Users() {
                                     ))}
                                 </div>
                                 {createForm.password && (() => {
-                                    const strength = evaluatePassword(createForm.password);
+                                    const { rules, isValid } = evaluatePasswordRequirements(createForm.password);
+                                    const met = rules.filter((r) => r.met).length;
+                                    const label = isValid ? 'Strong' : met >= 3 ? 'Fair' : 'Weak';
+                                    const tone = isValid ? 'is-strong' : met >= 3 ? 'is-fair' : 'is-weak';
                                     return (
-                                        <span className={`pw-meter-label ${strength.tone || 'is-strong'} is-crawling-label`}>
-                                            {strength.label || 'Strong'}
+                                        <span className={`pw-meter-label ${tone} is-crawling-label`}>
+                                            {label}
                                         </span>
                                     );
                                 })()}

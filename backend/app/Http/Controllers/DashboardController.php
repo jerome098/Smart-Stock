@@ -153,6 +153,7 @@ class DashboardController extends Controller
             ->map(function ($si) {
                 return [
                     'id'              => $si->id,
+                    'reference_id'    => $si->reference_id,
                     'product_name'    => $si->product?->name ?? '—',
                     'sku'             => $si->product?->sku ?? '—',
                     'supplier_name'   => $si->supplier?->name ?? '—',
@@ -692,7 +693,6 @@ class DashboardController extends Controller
 
             echo '<Row><Cell ss:StyleID="Title"><Data ss:Type="String">Smart Stock - Transaction Report</Data></Cell></Row>' . "\n";
             echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Exported at</Data></Cell><Cell><Data ss:Type="String">' . $esc(now()->format('M d, Y g:i A')) . '</Data></Cell></Row>' . "\n";
-            echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Filters</Data></Cell><Cell><Data ss:Type="String">' . $esc($filterText) . '</Data></Cell></Row>' . "\n";
             echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Total transactions</Data></Cell><Cell ss:StyleID="Int"><Data ss:Type="Number">' . $sales->count() . '</Data></Cell></Row>' . "\n";
             echo '<Row><Cell ss:StyleID="Label"><Data ss:Type="String">Grand total</Data></Cell><Cell ss:StyleID="Currency"><Data ss:Type="Number">' . number_format((float) $sales->sum('total_amount'), 2, '.', '') . '</Data></Cell></Row>' . "\n";
             echo '<Row/>' . "\n";

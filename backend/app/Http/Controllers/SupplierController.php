@@ -271,11 +271,11 @@ class SupplierController extends Controller
         $incomingKey = $normalizeKey((string) $validated['name']);
         $incomingSingular = $normalizeSingular((string) $validated['name']);
 
-        $activeSuppliers = Supplier::where('is_active', true)
+        $allSuppliers = Supplier::query()
             ->when($ignoreId !== null, fn ($q) => $q->where('id', '!=', $ignoreId))
             ->get(['id', 'name', 'email']);
 
-        foreach ($activeSuppliers as $existing) {
+        foreach ($allSuppliers as $existing) {
             $existingKey = $normalizeKey((string) $existing->name);
             $existingSingular = $normalizeSingular((string) $existing->name);
 
@@ -291,7 +291,7 @@ class SupplierController extends Controller
 
         if (! empty($validated['email'])) {
             $incomingEmail = strtolower(trim((string) $validated['email']));
-            foreach ($activeSuppliers as $existing) {
+            foreach ($allSuppliers as $existing) {
                 if (! empty($existing->email) && strtolower(trim((string) $existing->email)) === $incomingEmail) {
                     $errors['email'] = ['A supplier with this email already exists.'];
                     break;

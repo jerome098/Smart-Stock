@@ -41,7 +41,7 @@ class SS_99_ManualStockAdjustmentTest extends TestCase
 
         $this->actingAs($admin)->postJson('/api/inventory/adjust', [
             'product_id' => $product->id,
-            'delta' => -2,
+            'delta' => 2,
             'reason' => 'damaged',
             'reason_note' => 'Cracked casing in box',
         ])->assertOk();

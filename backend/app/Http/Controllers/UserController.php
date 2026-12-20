@@ -263,7 +263,7 @@ class UserController extends Controller
             $selectedIndices = range(0, count($samples) - 1);
         }
 
-        $hash = Hash::make('123456');
+        $hash = Hash::make('SmartStock@123');
         $created = 0;
 
         foreach ($selectedIndices as $idx) {

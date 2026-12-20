@@ -9,6 +9,7 @@ use App\Mail\AccountVerificationCodeMail;
 use App\Mail\LowStockAlertMail;
 use App\Mail\PasswordChangedMail;
 use App\Mail\PasswordResetMail;
+use App\Mail\SaleInvoiceMail;
 use App\Mail\SuspiciousLoginAlertMail;
 use App\Mail\TransactionRefundMail;
 use App\Models\User;
@@ -627,6 +628,52 @@ class BrevoMailer
             'skipped_count' => count($skipped),
             'notice' => $notice,
         ];
+    }
+
+    /**
+     * Send the Sales Invoice email ONLY to the user who processed the checkout.
+     */
+    public static function sendSaleInvoice(
+        User $actor,
+        string $receiptNo,
+        string $paymentMethod,
+        float $totalAmount,
+        float $paymentAmount,
+        float $changeAmount,
+        array $items
+    ): bool {
+        if (! self::isConfigured()) {
+            return false;
+        }
+
+        $check = self::validateRecipientEmail($actor->email);
+        if (! $check['valid']) {
+            return false;
+        }
+
+        $mail = new SaleInvoiceMail(
+            (string) ($actor->name ?? $actor->username ?? 'Staff'),
+            $receiptNo,
+            $paymentMethod,
+            $totalAmount,
+            $paymentAmount,
+            $changeAmount,
+            $items,
+            (string) config('services.brevo.from_email'),
+            (string) config('services.brevo.from_name')
+        );
+
+        return self::deliver(
+            $check['email'],
+            (string) ($actor->name ?? $actor->username ?? 'Staff'),
+            $mail->mailSubject,
+            $mail->fromEmail,
+            $mail->fromName,
+            $mail->htmlBody,
+            $mail->textBody,
+            $mail,
+            'sale-invoice'
+        );
     }
 
     /**
