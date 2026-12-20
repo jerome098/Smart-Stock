@@ -15,8 +15,8 @@ class VerifyCsrfToken extends ValidateCsrfToken
     {
         if (
             $request->is('api/*')
-            && $request->bearerToken() !== null
             && ! $request->hasCookie(config('session.cookie'))
+            && ($request->bearerToken() !== null || $request->is('api/auth/token'))
         ) {
             return true;
         }
