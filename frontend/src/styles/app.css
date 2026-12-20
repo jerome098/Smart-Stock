@@ -2423,13 +2423,32 @@ html.landing-page body {
 .pos-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    grid-auto-rows: 1fr;
     gap: 14px;
 }
 
-.pos-card { padding: 15px 16px; display: flex; flex-direction: column; gap: 8px; }
+.pos-card {
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 100%;
+}
 
 .pos-card header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.pos-card h3 { font-size: 15px; }
+.pos-card h3,
+.pos-card-name {
+    font-size: 14.5px;
+    line-height: 1.3;
+    min-height: calc(14.5px * 1.3 * 2);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+}
+.pos-card-name.is-long-name { font-size: 13.25px; }
+.pos-card-name.is-very-long-name { font-size: 12px; }
 .pos-card p { font-size: 13px; }
 .pos-card footer {
     display: flex;
@@ -3430,6 +3449,15 @@ body:has(.app-shell) .modal:has(form, input, select, textarea):not(.modal-receiv
     width: fit-content !important;
     min-width: min(520px, 94vw);
     max-width: min(820px, 94vw) !important;
+}
+
+.modal-confirm-checkout-auto {
+    width: fit-content !important;
+    min-width: min(440px, 94vw);
+    max-width: min(760px, 94vw) !important;
+}
+.modal-confirm-checkout-auto .confirm-checkout-item {
+    white-space: nowrap;
 }
 
 /* Adjust modal header icon: same 44px circle pill as the ConfirmDialog info icon. */
