@@ -49,21 +49,25 @@ Thumbs.db
 postman/
 SKILLS.md
 
-mydocs - how-to-run-this/
-mydocs - system-architecture/
-mydocs - documentation/
-mydocs - reference-for-jira-and-confluence-and-documentation/
-mydocs - reference-for-security-hardening-in-owasp-zap/
-mydocs - reference-for-deploying-in-render-dashboard/
-mydocs - reference-for-migration-in-supabase/
-mydocs - reference-for-github/
-mydocs - reference-for-google-cloud-console/
-mydocs - reference-for-brevo-email-sender/
-mydocs - reference-for-xendit-point-of-sale-integration/
-mydocs - reference-for-staging-deployment/
-mydocs - reference-for-production-deployment/
-mydocs - reference-for-import-dataset/
-mydocs - reference-for-postman-api-call-or-request/
-mydocs - reference-for-frontend-rules/
-mydocs - reference-for-backend-docs-api/
+mydocs - reference-for-deployment-access-token/
+mydocs - reference-for-deployment-for-production/
+mydocs - reference-for-deployment-for-staging/
+mydocs - reference-for-documentation/
+mydocs - reference-for-documentation-for-atlassian-jira-and-confluence/
+mydocs - reference-for-documentation-for-merging-details/
+mydocs - reference-for-documentation-how-to-run-this/
+mydocs - reference-for-documentation-system-architecture/
 mydocs - reference-for-installed-tools-in-current-workspace/
+mydocs - reference-for-manual-trigger-for-clear-all-data/
+mydocs - reference-for-manual-trigger-for-import-497-out-of-500-max-real-dummy-data/
+mydocs - reference-for-manual-trigger-for-import-seed-dataset-of-real-hardware-products/
+mydocs - reference-for-rules-for-backend-docs-api/
+mydocs - reference-for-rules-for-frontend-validations/
+mydocs - reference-for-tech-stack-for-brevo-email-sender/
+mydocs - reference-for-tech-stack-for-deploying-in-render-dashboard/
+mydocs - reference-for-tech-stack-for-github/
+mydocs - reference-for-tech-stack-for-migration-in-supabase/
+mydocs - reference-for-tech-stack-for-postman-api-call-or-request/
+mydocs - reference-for-tech-stack-for-security-hardening-in-owasp-zap/
+mydocs - reference-for-tech-stack-for-xendit-point-of-sale-integration/
+mydocs - reference-for-tech-stack-google-cloud-console/
