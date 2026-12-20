@@ -120,16 +120,23 @@ export default function AuditLogs({ scope = 'admin' }) {
         mode: 'days',
         retention_days: 90,
         delete_before_date: '',
+        run_time: '01:30',
+        module: 'all-pages',
         last_run_at: null,
         last_deleted_count: 0,
     });
     const [retentionPending, setRetentionPending] = useState(0);
     const [retentionOpen, setRetentionOpen] = useState(false);
+    const [retentionModeView, setRetentionModeView] = useState(null); // null | 'automatic' | 'manual'
+    const [manualDeleteDialog, setManualDeleteDialog] = useState(null); // null | { kind: 'empty' } | { kind: 'confirm', count: number }
+    const [checkingManualDelete, setCheckingManualDelete] = useState(false);
     const [retentionDraft, setRetentionDraft] = useState({
         enabled: false,
         mode: 'days',
         retention_days: 90,
         delete_before_date: '',
+        run_time: '01:30',
+        module: 'all-pages',
     });
     const [savingRetention, setSavingRetention] = useState(false);
     const [retentionError, setRetentionError] = useState(null);
@@ -186,10 +193,13 @@ export default function AuditLogs({ scope = 'admin' }) {
                     mode: res.retention.mode ?? 'days',
                     retention_days: Number(res.retention.retention_days ?? 90),
                     delete_before_date: res.retention.delete_before_date ?? '',
+                    run_time: res.retention.run_time ?? '01:30',
+                    module: res.retention.module ?? 'all-pages',
                     last_run_at: res.retention.last_run_at ?? null,
                     last_deleted_count: Number(res.retention.last_deleted_count ?? 0),
                 });
                 setRetentionPending(Number(res.pending_count ?? 0));
+                window.dispatchEvent(new CustomEvent('smartstock:audit-retention-updated', { detail: res.retention }));
             }
         } catch {
             // Non-blocking
@@ -206,7 +216,11 @@ export default function AuditLogs({ scope = 'admin' }) {
             mode: retention.mode,
             retention_days: retention.retention_days,
             delete_before_date: retention.delete_before_date || new Date().toISOString().slice(0, 10),
+            run_time: retention.run_time || '01:30',
+            module: retention.module || 'all-pages',
         });
+        setRetentionModeView(null);
+        setManualDeleteDialog(null);
         setRetentionError(null);
         setRetentionOpen(true);
     }
@@ -224,6 +238,8 @@ export default function AuditLogs({ scope = 'admin' }) {
                 mode: retentionDraft.mode,
                 retention_days: Number(retentionDraft.retention_days || 90),
                 delete_before_date: retentionDraft.mode === 'date' ? retentionDraft.delete_before_date : null,
+                run_time: retentionDraft.run_time || '01:30',
+                module: retentionDraft.module || 'all-pages',
                 run_now: runNow,
             });
             if (res?.retention) {
@@ -232,11 +248,15 @@ export default function AuditLogs({ scope = 'admin' }) {
                     mode: res.retention.mode ?? 'days',
                     retention_days: Number(res.retention.retention_days ?? 90),
                     delete_before_date: res.retention.delete_before_date ?? '',
+                    run_time: res.retention.run_time ?? '01:30',
+                    module: res.retention.module ?? 'all-pages',
                     last_run_at: res.retention.last_run_at ?? null,
                     last_deleted_count: Number(res.retention.last_deleted_count ?? 0),
                 });
                 setRetentionPending(Number(res.pending_count ?? 0));
+                window.dispatchEvent(new CustomEvent('smartstock:audit-retention-updated', { detail: res.retention }));
             }
+            setManualDeleteDialog(null);
             setRetentionOpen(false);
             setToast(res?.message ?? 'Audit log auto-delete policy saved.');
             if (runNow) {
@@ -621,25 +641,25 @@ export default function AuditLogs({ scope = 'admin' }) {
                                 <h3>System Audit Trail</h3>
                                 <p className="muted">
                                     Every logged create, update, stock movement, and administrative action.
-                                    {!isCashier && retention.enabled && (
-                                        <>
-                                            {' '}
-                                            <span className="pill pill-info" style={{ marginLeft: '6px' }}>
-                                                {retention.mode === 'date' && retention.delete_before_date
-                                                    ? `Auto-delete: ≤ ${retention.delete_before_date}`
-                                                    : `Auto-delete: > ${retention.retention_days} days`}
-                                            </span>
-                                        </>
-                                    )}
                                 </p>
                             </div>
                             {!isCashier && (
                                 <button
                                     type="button"
-                                    className="btn btn-primary"
+                                    className="icon-btn is-outlined capacity-menu-btn"
                                     onClick={openRetentionModal}
+                                    aria-label="Audit Log Auto-Delete"
+                                    title={retention.enabled
+                                        ? `Auto-Delete Active (${retention.mode === 'date' && retention.delete_before_date ? `≤ ${retention.delete_before_date}` : `> ${retention.retention_days} days`} at ${retention.run_time || '01:30'})`
+                                        : 'Audit Log Auto-Delete'}
                                 >
-                                    Auto-Delete
+                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                        <circle cx="12" cy="12" r="3" />
+                                        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+                                    </svg>
+                                    {retention.enabled && (
+                                        <span className="audit-auto-dot" aria-hidden="true" />
+                                    )}
                                 </button>
                             )}
                         </div>
@@ -838,141 +858,457 @@ export default function AuditLogs({ scope = 'admin' }) {
             )}
 
             {retentionOpen && (
+                <>
                 <Modal
                     title="Audit Log Auto-Delete"
                     titleIcon={MODAL_INFO_ICON}
-                    titleTip="Automatically clean up old audit log entries after a chosen number of days or on a specific cutoff date."
-                    loading={savingRetention}
+                    titleTip="Set up automatic deletion or delete old audit logs right now."
+                    className="modal-backup-unified"
+                    loading={savingRetention && !manualDeleteDialog}
                     onClose={() => !savingRetention && setRetentionOpen(false)}
                 >
-                    <div className="form">
-                        <div className="dev-switch-row">
-                            <div>
-                                <strong className="label-with-tip">
-                                    Enable auto-delete
-                                    <InfoTip text="Turn this on to automatically remove older audit logs using the retention rule below." />
-                                </strong>
-                                <small>
-                                    {retentionDraft.enabled
-                                        ? 'Automatic deletion is turned on.'
-                                        : 'Automatic deletion is turned off.'}
-                                </small>
-                            </div>
-                            <button
-                                type="button"
-                                role="switch"
-                                aria-checked={retentionDraft.enabled}
-                                aria-label="Toggle Audit Log Auto-Delete"
-                                className={`dev-switch${retentionDraft.enabled ? ' is-on' : ''}`}
-                                disabled={savingRetention}
-                                onClick={() => setRetentionDraft((cur) => ({ ...cur, enabled: !cur.enabled }))}
-                            />
-                        </div>
-
-                        <div className="field">
-                            <span className="field-label label-with-tip">
-                                Retention rule
-                                <InfoTip text="Choose whether to delete logs after a set number of days (By days) or delete all logs recorded on or before a chosen calendar date (By cutoff date)." />
-                            </span>
-                            <div className="payment-mode-tabs" role="tablist">
+                    {retentionModeView === null ? (
+                        <div className="backup-cards-wrap">
+                            <div className="backup-mode-cards">
                                 <button
                                     type="button"
-                                    role="tab"
-                                    aria-selected={retentionDraft.mode === 'days'}
-                                    className={`payment-mode-tab${retentionDraft.mode === 'days' ? ' is-active' : ''}`}
-                                    disabled={savingRetention}
-                                    onClick={() => setRetentionDraft((cur) => ({ ...cur, mode: 'days' }))}
+                                    className="backup-choice-card"
+                                    onClick={() => {
+                                        setRetentionError(null);
+                                        setRetentionModeView('automatic');
+                                    }}
                                 >
-                                    By days
+                                    <span className="backup-stat-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                            <circle cx="12" cy="12" r="9" />
+                                            <polyline points="12 7 12 12 15 15" />
+                                        </svg>
+                                    </span>
+                                    <strong className="backup-stat-title">Automatic Delete</strong>
+                                    <span className="backup-stat-desc">
+                                        {retention.enabled
+                                            ? (retention.mode === 'date' && retention.delete_before_date
+                                                ? `Scheduled ≤ ${retention.delete_before_date} at ${retention.run_time || '01:30'}.`
+                                                : `Scheduled > ${retention.retention_days} days at ${retention.run_time || '01:30'}.`)
+                                            : 'Delete old audit logs automatically on a schedule.'}
+                                    </span>
+                                    <span className={`pill ${retention.enabled ? 'pill-ok' : 'pill-neutral'}`}>
+                                        {retention.enabled ? 'Auto · Active' : 'Auto'}
+                                    </span>
                                 </button>
+
                                 <button
                                     type="button"
-                                    role="tab"
-                                    aria-selected={retentionDraft.mode === 'date'}
-                                    className={`payment-mode-tab${retentionDraft.mode === 'date' ? ' is-active' : ''}`}
-                                    disabled={savingRetention}
-                                    onClick={() => setRetentionDraft((cur) => ({ ...cur, mode: 'date' }))}
+                                    className="backup-choice-card"
+                                    onClick={() => {
+                                        setRetentionError(null);
+                                        setRetentionModeView('manual');
+                                    }}
                                 >
-                                    By cutoff date
+                                    <span className="backup-stat-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                            <polyline points="3 6 5 6 21 6" />
+                                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                            <line x1="10" y1="11" x2="10" y2="17" />
+                                            <line x1="14" y1="11" x2="14" y2="17" />
+                                        </svg>
+                                    </span>
+                                    <strong className="backup-stat-title">Manual Delete</strong>
+                                    <span className="backup-stat-desc">
+                                        Delete old audit logs right now.
+                                    </span>
+                                    <span className="pill pill-neutral">Manual</span>
+                                </button>
+                            </div>
+
+                            <div className="modal-actions modal-actions-center">
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost"
+                                    onClick={() => setRetentionOpen(false)}
+                                >
+                                    Cancel
                                 </button>
                             </div>
                         </div>
+                    ) : retentionModeView === 'automatic' ? (
+                        <form
+                            className="form backup-step-form"
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                handleSaveRetention(false);
+                            }}
+                        >
+                            <div className="backup-step-fields">
+                                <div className="dev-switch-row">
+                                    <div>
+                                        <strong className="label-with-tip">
+                                            Enable auto-delete
+                                            <InfoTip text="Turn this on to delete old audit logs automatically." />
+                                        </strong>
+                                        <small>
+                                            {retentionDraft.enabled
+                                                ? 'Auto-delete is turned on.'
+                                                : 'Auto-delete is turned off.'}
+                                        </small>
+                                    </div>
+                                    <button
+                                        type="button"
+                                        role="switch"
+                                        aria-checked={retentionDraft.enabled}
+                                        aria-label="Toggle Audit Log Auto-Delete"
+                                        className={`dev-switch${retentionDraft.enabled ? ' is-on' : ''}`}
+                                        disabled={savingRetention}
+                                        onClick={() => setRetentionDraft((cur) => ({ ...cur, enabled: !cur.enabled }))}
+                                    />
+                                </div>
 
-                        {retentionDraft.mode === 'days' ? (
-                            <label className="field">
-                                <span className="field-label label-with-tip">
-                                    Delete logs older than (days) <span className="text-danger">*</span>
-                                    <InfoTip text="Any audit log older than the selected number of days will be automatically removed." />
-                                </span>
-                                <select
-                                    value={String(retentionDraft.retention_days)}
-                                    disabled={savingRetention}
-                                    onChange={(e) => setRetentionDraft((cur) => ({ ...cur, retention_days: Number(e.target.value) }))}
-                                >
-                                    <option value="7">7 days</option>
-                                    <option value="14">14 days</option>
-                                    <option value="30">30 days</option>
-                                    <option value="60">60 days</option>
-                                    <option value="90">90 days</option>
-                                    <option value="180">180 days</option>
-                                    <option value="365">365 days (1 year)</option>
-                                </select>
-                            </label>
-                        ) : (
-                            <label className="field">
-                                <span className="field-label label-with-tip">
-                                    Delete logs created on or before <span className="text-danger">*</span>
-                                    <InfoTip text="All audit logs recorded on or before this calendar date will be removed when cleanup runs." />
-                                </span>
-                                <input
-                                    type="date"
-                                    value={retentionDraft.delete_before_date}
-                                    disabled={savingRetention}
-                                    onChange={(e) => setRetentionDraft((cur) => ({ ...cur, delete_before_date: e.target.value }))}
-                                />
-                            </label>
-                        )}
+                                <div className="backup-field-row">
+                                    <label className="field">
+                                        <span className="field-label label-with-tip">
+                                            Delete by <span className="text-danger">*</span>
+                                            <InfoTip text="Choose whether to delete logs by number of days or by a cutoff date." />
+                                        </span>
+                                        <select
+                                            value={retentionDraft.mode}
+                                            disabled={savingRetention}
+                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, mode: e.target.value }))}
+                                        >
+                                            <option value="days">Log Age (By days)</option>
+                                            <option value="date">Exact Date (On or before)</option>
+                                        </select>
+                                    </label>
 
-                        {retentionPending > 0 && (
-                            <div className="settings-info-box">
-                                <p>
-                                    Currently <strong>{retentionPending}</strong> audit log(s) match the saved cutoff.
-                                </p>
+                                    {retentionDraft.mode === 'days' ? (
+                                        <label className="field">
+                                            <span className="field-label label-with-tip">
+                                                Older than <span className="text-danger">*</span>
+                                                <InfoTip text="Audit logs older than this will be deleted automatically." />
+                                            </span>
+                                            <select
+                                                value={String(retentionDraft.retention_days)}
+                                                disabled={savingRetention}
+                                                onChange={(e) => setRetentionDraft((cur) => ({ ...cur, retention_days: Number(e.target.value) }))}
+                                            >
+                                                <option value="7">7 days</option>
+                                                <option value="14">14 days</option>
+                                                <option value="30">30 days</option>
+                                                <option value="60">60 days</option>
+                                                <option value="90">90 days</option>
+                                                <option value="180">180 days</option>
+                                                <option value="365">365 days (1 year)</option>
+                                            </select>
+                                        </label>
+                                    ) : (
+                                        <label className="field">
+                                            <span className="field-label label-with-tip">
+                                                On or before <span className="text-danger">*</span>
+                                                <InfoTip text="Audit logs recorded on or before this date will be deleted." />
+                                            </span>
+                                            <input
+                                                type="date"
+                                                value={retentionDraft.delete_before_date}
+                                                disabled={savingRetention}
+                                                onChange={(e) => setRetentionDraft((cur) => ({ ...cur, delete_before_date: e.target.value }))}
+                                            />
+                                        </label>
+                                    )}
+                                </div>
+
+                                <div className="backup-field-row">
+                                    <label className="field">
+                                        <span className="field-label label-with-tip">
+                                            Delete type <span className="text-danger">*</span>
+                                            <InfoTip text="Choose All Audit Logs or select a specific page to delete logs from." />
+                                        </span>
+                                        <select
+                                            value={retentionDraft.module}
+                                            disabled={savingRetention}
+                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, module: e.target.value }))}
+                                        >
+                                            <option value="all-pages">All Pages (Clear All Data)</option>
+                                            <option value="all">All Audit Logs</option>
+                                            <option value="stock-inventory">Receive Stock</option>
+                                            <option value="products">Products</option>
+                                            <option value="categories">Categories</option>
+                                            <option value="suppliers">Suppliers</option>
+                                            <option value="transactions">Transactions</option>
+                                            <option value="order-suggestions">Order Suggestions</option>
+                                            <option value="users">Users</option>
+                                            <option value="backups">Backups</option>
+                                        </select>
+                                    </label>
+
+                                    <label className="field">
+                                        <span className="field-label label-with-tip">
+                                            Time (Manila) <span className="text-danger">*</span>
+                                            <InfoTip text="Manila time for scheduled auto-delete or cutoff time when using Exact Date." />
+                                        </span>
+                                        <input
+                                            type="time"
+                                            value={retentionDraft.run_time}
+                                            disabled={savingRetention}
+                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, run_time: e.target.value }))}
+                                            required
+                                        />
+                                    </label>
+                                </div>
+
+                                {retentionError && (
+                                    <p className="text-danger" style={{ fontSize: '13px', margin: 0 }}>{retentionError}</p>
+                                )}
                             </div>
-                        )}
 
-                        {retentionError && (
-                            <p className="text-danger" style={{ fontSize: '13px', margin: 0 }}>{retentionError}</p>
-                        )}
+                            <div className="modal-actions modal-actions-center">
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost"
+                                    disabled={savingRetention}
+                                    onClick={() => {
+                                        setRetentionError(null);
+                                        setRetentionModeView(null);
+                                    }}
+                                >
+                                    Back
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="btn btn-primary"
+                                    disabled={savingRetention}
+                                >
+                                    {savingRetention ? 'Saving…' : 'Save'}
+                                </button>
+                            </div>
+                        </form>
+                    ) : (
+                        <form
+                            className="form backup-step-form"
+                            onSubmit={async (e) => {
+                                e.preventDefault();
+                                if (checkingManualDelete || savingRetention) return;
+                                setRetentionError(null);
+                                if (retentionDraft.mode === 'date' && !retentionDraft.delete_before_date) {
+                                    setRetentionError('Please choose a cutoff date.');
+                                    return;
+                                }
+                                setCheckingManualDelete(true);
+                                try {
+                                    const preview = await get('/api/activity/retention', {
+                                        preview: 1,
+                                        mode: retentionDraft.mode,
+                                        retention_days: Number(retentionDraft.retention_days || 90),
+                                        delete_before_date: retentionDraft.mode === 'date' ? retentionDraft.delete_before_date : '',
+                                        run_time: retentionDraft.run_time || '23:59',
+                                        module: retentionDraft.module || 'all-pages',
+                                    });
+                                    const matchCount = Number(preview?.pending_count ?? 0);
+                                    if (matchCount <= 0) {
+                                        setManualDeleteDialog({ kind: 'empty' });
+                                    } else {
+                                        setManualDeleteDialog({ kind: 'confirm', count: matchCount });
+                                    }
+                                } catch (err) {
+                                    setRetentionError(validationMessages(err)[0] ?? err.message ?? 'Could not check matching records.');
+                                } finally {
+                                    setCheckingManualDelete(false);
+                                }
+                            }}
+                        >
+                            <div className="backup-step-fields">
+                                <div className="backup-field-row">
+                                    <label className="field">
+                                        <span className="field-label label-with-tip">
+                                            Delete by <span className="text-danger">*</span>
+                                            <InfoTip text="Choose whether to delete logs by number of days or by a cutoff date." />
+                                        </span>
+                                        <select
+                                            value={retentionDraft.mode}
+                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, mode: e.target.value }))}
+                                        >
+                                            <option value="days">Log Age (By days)</option>
+                                            <option value="date">Exact Date (On or before)</option>
+                                        </select>
+                                    </label>
 
-                        <div className="modal-actions modal-actions-center">
-                            <button
-                                type="button"
-                                className="btn btn-ghost"
-                                disabled={savingRetention}
-                                onClick={() => setRetentionOpen(false)}
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                type="button"
-                                className="btn btn-ghost"
-                                disabled={savingRetention}
-                                onClick={() => handleSaveRetention(true)}
-                            >
-                                {savingRetention ? 'Running…' : 'Save & Delete Now'}
-                            </button>
-                            <button
-                                type="button"
-                                className="btn btn-primary"
-                                disabled={savingRetention}
-                                onClick={() => handleSaveRetention(false)}
-                            >
-                                {savingRetention ? 'Saving…' : 'Save Policy'}
-                            </button>
+                                    {retentionDraft.mode === 'days' ? (
+                                        <label className="field">
+                                            <span className="field-label label-with-tip">
+                                                Older than <span className="text-danger">*</span>
+                                                <InfoTip text="Audit logs older than this will be permanently deleted right now." />
+                                            </span>
+                                            <select
+                                                value={String(retentionDraft.retention_days)}
+                                                onChange={(e) => setRetentionDraft((cur) => ({ ...cur, retention_days: Number(e.target.value) }))}
+                                            >
+                                                <option value="7">7 days</option>
+                                                <option value="14">14 days</option>
+                                                <option value="30">30 days</option>
+                                                <option value="60">60 days</option>
+                                                <option value="90">90 days</option>
+                                                <option value="180">180 days</option>
+                                                <option value="365">365 days (1 year)</option>
+                                            </select>
+                                        </label>
+                                    ) : (
+                                        <label className="field">
+                                            <span className="field-label label-with-tip">
+                                                On or before <span className="text-danger">*</span>
+                                                <InfoTip text="All audit logs recorded on or before this date will be permanently deleted right now." />
+                                            </span>
+                                            <input
+                                                type="date"
+                                                value={retentionDraft.delete_before_date}
+                                                onChange={(e) => setRetentionDraft((cur) => ({ ...cur, delete_before_date: e.target.value }))}
+                                            />
+                                        </label>
+                                    )}
+                                </div>
+
+                                <div className="backup-field-row">
+                                    <label className="field">
+                                        <span className="field-label label-with-tip">
+                                            Delete type <span className="text-danger">*</span>
+                                            <InfoTip text="Choose All Audit Logs or select a specific page to delete logs from." />
+                                        </span>
+                                        <select
+                                            value={retentionDraft.module}
+                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, module: e.target.value }))}
+                                        >
+                                            <option value="all-pages">All Pages (Clear All Data)</option>
+                                            <option value="all">All Audit Logs</option>
+                                            <option value="stock-inventory">Receive Stock</option>
+                                            <option value="products">Products</option>
+                                            <option value="categories">Categories</option>
+                                            <option value="suppliers">Suppliers</option>
+                                            <option value="transactions">Transactions</option>
+                                            <option value="order-suggestions">Order Suggestions</option>
+                                            <option value="users">Users</option>
+                                            <option value="backups">Backups</option>
+                                        </select>
+                                    </label>
+
+                                    <label className="field">
+                                        <span className="field-label label-with-tip">
+                                            Time (Manila) <span className="text-danger">*</span>
+                                            <InfoTip text="Manila time for scheduled auto-delete or cutoff time when using Exact Date." />
+                                        </span>
+                                        <input
+                                            type="time"
+                                            value={retentionDraft.run_time}
+                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, run_time: e.target.value }))}
+                                            required
+                                        />
+                                    </label>
+                                </div>
+
+                                {retentionError && (
+                                    <p className="text-danger" style={{ fontSize: '13px', margin: 0 }}>{retentionError}</p>
+                                )}
+                            </div>
+
+                            <div className="modal-actions modal-actions-center">
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost"
+                                    onClick={() => {
+                                        if (checkingManualDelete || savingRetention) return;
+                                        setRetentionError(null);
+                                        setRetentionModeView(null);
+                                    }}
+                                >
+                                    Back
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="btn btn-danger"
+                                >
+                                    Delete Now
+                                </button>
+                            </div>
+                        </form>
+                    )}
+                </Modal>
+
+                {manualDeleteDialog && (
+                    <div
+                        className="capacity-stacked-backdrop"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="audit-manual-delete-title"
+                        onClick={(e) => {
+                            if (!savingRetention && e.target === e.currentTarget) {
+                                setManualDeleteDialog(null);
+                            }
+                        }}
+                    >
+                        <div className="capacity-stacked-modal">
+                            {manualDeleteDialog.kind === 'empty' ? (
+                                <>
+                                    <span className="capacity-stacked-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                            <circle cx="12" cy="12" r="10" />
+                                            <line x1="12" y1="16" x2="12" y2="12" />
+                                            <line x1="12" y1="8" x2="12.01" y2="8" />
+                                        </svg>
+                                    </span>
+                                    <h4 id="audit-manual-delete-title" className="capacity-stacked-title">
+                                        No Records to Delete
+                                    </h4>
+                                    <p className="capacity-stacked-desc">
+                                        There are no matching records to delete for your selected date and type.
+                                    </p>
+                                    <div className="modal-actions modal-actions-center">
+                                        <button
+                                            type="button"
+                                            className="btn btn-primary"
+                                            onClick={() => setManualDeleteDialog(null)}
+                                        >
+                                            OK
+                                        </button>
+                                    </div>
+                                </>
+                            ) : (
+                                <>
+                                    <span className="capacity-stacked-icon is-danger" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                            <polyline points="3 6 5 6 21 6" />
+                                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                                            <line x1="10" y1="11" x2="10" y2="17" />
+                                            <line x1="14" y1="11" x2="14" y2="17" />
+                                        </svg>
+                                    </span>
+                                    <h4 id="audit-manual-delete-title" className="capacity-stacked-title">
+                                        Are you sure?
+                                    </h4>
+                                    <p className="capacity-stacked-desc">
+                                        {retentionDraft.module === 'all-pages'
+                                            ? `This will permanently delete ${manualDeleteDialog.count} matching record(s) across all pages. Admin accounts stay safe.`
+                                            : `This will permanently delete ${manualDeleteDialog.count} matching audit log(s). This cannot be undone.`}
+                                    </p>
+                                    <div className="modal-actions modal-actions-center">
+                                        <button
+                                            type="button"
+                                            className="btn btn-ghost"
+                                            disabled={savingRetention}
+                                            onClick={() => setManualDeleteDialog(null)}
+                                        >
+                                            Cancel
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className="btn btn-danger"
+                                            disabled={savingRetention}
+                                            onClick={() => handleSaveRetention(true)}
+                                        >
+                                            {savingRetention ? 'Deleting…' : 'Delete Now'}
+                                        </button>
+                                    </div>
+                                </>
+                            )}
                         </div>
                     </div>
-                </Modal>
+                )}
+                </>
             )}
 
             {detail && (

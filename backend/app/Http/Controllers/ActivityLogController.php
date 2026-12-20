@@ -81,10 +81,9 @@ class ActivityLogController extends Controller
         // Optional comma-separated action filter, e.g. ?actions=stock_received,stock_adjusted
         $actions = array_filter(array_map('trim', explode(',', $request->query('actions', ''))));
 
-        // Keep Recent Activity scoped to the signed-in user and within the
-        // rolling 1-month window (e.g. on Dec 19, Nov 19 and older are hidden
-        // while Nov 20+ remain visible; Audit Logs keeps the full history).
-        $cutoff = now()->subMonthNoOverflow()->addDay()->startOfDay();
+        // Keep Recent Activity scoped to the signed-in user with a 1-day (24h)
+        // expiration across all pages; Audit Logs keeps the full history.
+        $cutoff = now()->subDay();
 
         $query = ActivityLog::with('user:id,name,role')
             ->where('user_id', Auth::id())
@@ -226,13 +225,30 @@ class ActivityLogController extends Controller
     /**
      * Get the current Audit Log auto-delete (retention) policy (Admin only).
      */
-    public function retention(): JsonResponse
+    public function retention(Request $request): JsonResponse
     {
+        if ($request->boolean('preview')) {
+            $previewCfg = [
+                'enabled' => true,
+                'mode' => in_array($request->query('mode'), ['days', 'date'], true) ? $request->query('mode') : 'days',
+                'retention_days' => max(1, min(3650, (int) $request->query('retention_days', 90))),
+                'delete_before_date' => $request->query('delete_before_date') ?: null,
+                'run_time' => $request->query('run_time') ?: '23:59',
+                'module' => $request->query('module') ?: 'all-pages',
+            ];
+
+            return response()->json([
+                'pending_count' => AuditRetentionService::pendingCount($previewCfg),
+            ]);
+        }
+
+        $pruned = AuditRetentionService::pruneIfDue();
         $cfg = AuditRetentionService::get();
 
         return response()->json([
             'retention' => $cfg,
             'pending_count' => AuditRetentionService::pendingCount($cfg),
+            'auto_deleted' => (int) ($pruned['deleted'] ?? 0),
         ]);
     }
 
@@ -246,6 +262,8 @@ class ActivityLogController extends Controller
             'mode' => ['required', 'string', 'in:days,date'],
             'retention_days' => ['required_if:mode,days', 'integer', 'min:1', 'max:3650'],
             'delete_before_date' => ['required_if:mode,date', 'nullable', 'date_format:Y-m-d'],
+            'run_time' => ['nullable', 'string', 'regex:/^(?:[01]\d|2[0-3]):[0-5]\d$/'],
+            'module' => ['nullable', 'string', 'in:all,all-pages,stock-inventory,products,categories,suppliers,transactions,order-suggestions,users,backups'],
             'run_now' => ['sometimes', 'boolean'],
         ]);
 
@@ -254,6 +272,8 @@ class ActivityLogController extends Controller
             'mode' => $data['mode'],
             'retention_days' => (int) ($data['retention_days'] ?? 90),
             'delete_before_date' => $data['delete_before_date'] ?? null,
+            'run_time' => $data['run_time'] ?? '01:30',
+            'module' => $data['module'] ?? 'all-pages',
         ]);
 
         $deleted = 0;
@@ -263,10 +283,14 @@ class ActivityLogController extends Controller
             $saved = AuditRetentionService::get();
         }
 
+        $isAllPages = ($saved['module'] ?? 'all') === 'all-pages';
+
         return response()->json([
             'message' => ! empty($data['run_now'])
-                ? "Auto-delete policy saved and {$deleted} old audit log(s) deleted."
-                : 'Audit log auto-delete policy saved.',
+                ? ($isAllPages
+                    ? "Deleted {$deleted} record(s) across all pages (admin & default accounts kept safe)."
+                    : "Deleted {$deleted} old audit log(s).")
+                : 'Auto-delete settings saved.',
             'retention' => $saved,
             'pending_count' => AuditRetentionService::pendingCount($saved),
             'deleted' => $deleted,
@@ -387,8 +411,11 @@ class ActivityLogController extends Controller
             return response()->json([]);
         }
 
+        $cutoff = now()->subDay();
+
         $rows = ActivityLog::with('user:id,name,role')
             ->where('user_id', $user->id)
+            ->where('created_at', '>=', $cutoff)
             ->whereIn('action', $actions)
             ->latest()
             ->limit($limit)

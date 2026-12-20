@@ -4,6 +4,8 @@ namespace App\Services;
 
 use App\Models\ActivityLog;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -16,6 +18,26 @@ use Illuminate\Support\Facades\Schema;
  */
 class AuditRetentionService
 {
+    public const MODULE_ACTIONS = [
+        'stock-inventory' => ['stock_received', 'stock_adjusted'],
+        'products' => ['product_created', 'product_updated', 'product_deactivated', 'product_reactivated'],
+        'categories' => ['category_created', 'category_updated', 'category_deleted'],
+        'suppliers' => ['supplier_created', 'supplier_updated', 'supplier_removed'],
+        'transactions' => ['sale_completed', 'sale_refunded', 'transactions_exported'],
+        'order-suggestions' => ['suggestion_ordered', 'suggestion_dismissed', 'suggestion_forecast_run', 'suggestion_exported'],
+        'users' => [
+            'user_created', 'user_updated', 'user_deactivated', 'user_reactivated',
+            'account_updated', 'account_default_cashier_updated',
+            'auth_login', 'auth_login_failed', 'auth_logout', 'user_logged_in', 'user_logged_out',
+            'password_reset_requested', 'password_reset_completed', 'password_reset_failed', 'user_password_reset',
+        ],
+        'backups' => [
+            'backup_created', 'backup_deleted', 'backup_downloaded',
+            'system_backup_restored', 'system_dataset_imported', 'system_data_cleared',
+            'audit_exported', 'capacity_pruned',
+        ],
+    ];
+
     public static function path(): string
     {
         return storage_path('app/private/audit-retention.json');
@@ -28,6 +50,8 @@ class AuditRetentionService
             'mode' => 'days', // 'days' | 'date'
             'retention_days' => 90,
             'delete_before_date' => null,
+            'run_time' => '01:30',
+            'module' => 'all-pages',
             'last_run_at' => null,
             'last_deleted_count' => 0,
         ];
@@ -55,6 +79,16 @@ class AuditRetentionService
         $current = self::get();
         $next = self::normalize(array_merge($current, $input));
 
+        if (! array_key_exists('last_run_at', $input)) {
+            $changed = ($next['run_time'] ?? null) !== ($current['run_time'] ?? null)
+                || ($next['mode'] ?? null) !== ($current['mode'] ?? null)
+                || ($next['module'] ?? 'all') !== ($current['module'] ?? 'all')
+                || (! empty($next['enabled']) && empty($current['enabled']));
+            if ($changed) {
+                $next['last_run_at'] = null;
+            }
+        }
+
         $dir = dirname(self::path());
         if (! is_dir($dir)) {
             mkdir($dir, 0755, true);
@@ -78,9 +112,13 @@ class AuditRetentionService
             if ($rawDate === '') {
                 return null;
             }
+            $runTime = trim((string) ($cfg['run_time'] ?? '23:59'));
+            if (! preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $runTime)) {
+                $runTime = '23:59';
+            }
             try {
-                return CarbonImmutable::createFromFormat('Y-m-d', $rawDate, 'Asia/Manila')
-                    ->endOfDay();
+                return CarbonImmutable::createFromFormat('Y-m-d H:i', "{$rawDate} {$runTime}", 'Asia/Manila')
+                    ->endOfMinute();
             } catch (\Throwable) {
                 return null;
             }
@@ -104,8 +142,45 @@ class AuditRetentionService
         }
 
         $operator = ($cfg['mode'] ?? 'days') === 'date' ? '<=' : '<';
+        $cutoffUtc = $cutoff->utc();
+        $module = (string) ($cfg['module'] ?? 'all-pages');
 
-        return ActivityLog::where('created_at', $operator, $cutoff->utc())->count();
+        if ($module === 'all-pages') {
+            return self::countAllPages($operator, $cutoffUtc);
+        }
+
+        $query = ActivityLog::where('created_at', $operator, $cutoffUtc);
+        if ($module !== 'all' && isset(self::MODULE_ACTIONS[$module])) {
+            $query->whereIn('action', self::MODULE_ACTIONS[$module]);
+        }
+
+        return $query->count();
+    }
+
+    private static function countAllPages(string $operator, CarbonImmutable $cutoffUtc): int
+    {
+        $total = 0;
+
+        foreach (['sales', 'stock_ins', 'stock_adjustments', 'defective_purchase_orders', 'order_suggestions', 'alerts', 'products', 'categories', 'suppliers', 'backups', 'activity_logs'] as $tbl) {
+            if (Schema::hasTable($tbl) && Schema::hasColumn($tbl, 'created_at')) {
+                $total += DB::table($tbl)->where('created_at', $operator, $cutoffUtc)->count();
+            }
+        }
+
+        if (Schema::hasTable('users')) {
+            $userQuery = DB::table('users')
+                ->where('created_at', $operator, $cutoffUtc)
+                ->whereNotIn('username', ['jeromeadmin', 'jeromecashier', 'testadmin']);
+            if (Schema::hasColumn('users', 'is_default')) {
+                $userQuery->where('is_default', false);
+            }
+            if (Auth::id()) {
+                $userQuery->where('id', '!=', Auth::id());
+            }
+            $total += $userQuery->count();
+        }
+
+        return $total;
     }
 
     public static function pruneNow(): array
@@ -121,7 +196,18 @@ class AuditRetentionService
         }
 
         $operator = ($cfg['mode'] ?? 'days') === 'date' ? '<=' : '<';
-        $deleted = ActivityLog::where('created_at', $operator, $cutoff->utc())->delete();
+        $cutoffUtc = $cutoff->utc();
+        $module = (string) ($cfg['module'] ?? 'all');
+
+        if ($module === 'all-pages') {
+            $deleted = self::pruneAllPages($operator, $cutoffUtc);
+        } else {
+            $query = ActivityLog::where('created_at', $operator, $cutoffUtc);
+            if ($module !== 'all' && isset(self::MODULE_ACTIONS[$module])) {
+                $query->whereIn('action', self::MODULE_ACTIONS[$module]);
+            }
+            $deleted = $query->delete();
+        }
 
         self::save([
             'last_run_at' => CarbonImmutable::now('Asia/Manila')->toIso8601String(),
@@ -134,6 +220,83 @@ class AuditRetentionService
         ];
     }
 
+    /**
+     * Clear matching operational records across all dashboard pages up to the
+     * cutoff date/time while keeping Admin & default accounts completely intact.
+     */
+    private static function pruneAllPages(string $operator, CarbonImmutable $cutoffUtc): int
+    {
+        $totalDeleted = 0;
+
+        DB::transaction(function () use ($operator, $cutoffUtc, &$totalDeleted) {
+            if (Schema::hasTable('sales')) {
+                $saleIds = DB::table('sales')
+                    ->where('created_at', $operator, $cutoffUtc)
+                    ->pluck('id')
+                    ->all();
+                if ($saleIds !== [] && Schema::hasTable('sale_items')) {
+                    DB::table('sale_items')->whereIn('sale_id', $saleIds)->delete();
+                }
+                if ($saleIds !== []) {
+                    $totalDeleted += DB::table('sales')->whereIn('id', $saleIds)->delete();
+                }
+            }
+
+            foreach (['stock_ins', 'stock_adjustments', 'defective_purchase_orders', 'order_suggestions', 'alerts'] as $tbl) {
+                if (Schema::hasTable($tbl) && Schema::hasColumn($tbl, 'created_at')) {
+                    $totalDeleted += DB::table($tbl)->where('created_at', $operator, $cutoffUtc)->delete();
+                }
+            }
+
+            if (Schema::hasTable('products')) {
+                $prodQuery = DB::table('products')->where('created_at', $operator, $cutoffUtc);
+                if (Schema::hasTable('sale_items')) {
+                    $prodQuery->whereNotIn('id', DB::table('sale_items')->select('product_id'));
+                }
+                $totalDeleted += $prodQuery->delete();
+            }
+
+            if (Schema::hasTable('categories')) {
+                $catQuery = DB::table('categories')->where('created_at', $operator, $cutoffUtc);
+                if (Schema::hasTable('products') && Schema::hasColumn('products', 'category_id')) {
+                    $catQuery->whereNotIn('id', DB::table('products')->whereNotNull('category_id')->select('category_id'));
+                }
+                $totalDeleted += $catQuery->delete();
+            }
+
+            if (Schema::hasTable('suppliers')) {
+                $supQuery = DB::table('suppliers')->where('created_at', $operator, $cutoffUtc);
+                if (Schema::hasTable('products') && Schema::hasColumn('products', 'supplier_id')) {
+                    $supQuery->whereNotIn('id', DB::table('products')->whereNotNull('supplier_id')->select('supplier_id'));
+                }
+                $totalDeleted += $supQuery->delete();
+            }
+
+            if (Schema::hasTable('backups')) {
+                $totalDeleted += DB::table('backups')->where('created_at', $operator, $cutoffUtc)->delete();
+            }
+
+            if (Schema::hasTable('users')) {
+                $userQuery = DB::table('users')
+                    ->where('created_at', $operator, $cutoffUtc)
+                    ->whereNotIn('username', ['jeromeadmin', 'jeromecashier', 'testadmin']);
+                if (Schema::hasColumn('users', 'is_default')) {
+                    $userQuery->where('is_default', false);
+                }
+                if (Auth::id()) {
+                    $userQuery->where('id', '!=', Auth::id());
+                }
+                $totalDeleted += $userQuery->delete();
+            }
+
+            if (Schema::hasTable('activity_logs')) {
+                $totalDeleted += DB::table('activity_logs')->where('created_at', $operator, $cutoffUtc)->delete();
+            }
+        });
+
+        return $totalDeleted;
+    }
+
     public static function pruneIfDue(?CarbonImmutable $now = null): ?array
     {
         $cfg = self::get();
@@ -142,6 +305,10 @@ class AuditRetentionService
         }
 
         $manilaNow = ($now ?? CarbonImmutable::now('Asia/Manila'))->setTimezone('Asia/Manila');
+        $runTime = (string) ($cfg['run_time'] ?? '01:30');
+        if ($manilaNow->format('H:i') < $runTime) {
+            return null;
+        }
 
         if (! empty($cfg['last_run_at'])) {
             try {
@@ -170,11 +337,23 @@ class AuditRetentionService
             $date = '';
         }
 
+        $runTime = trim((string) ($raw['run_time'] ?? '01:30'));
+        if (! preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $runTime)) {
+            $runTime = '01:30';
+        }
+
+        $module = strtolower(trim((string) ($raw['module'] ?? 'all-pages')));
+        if ($module !== 'all' && $module !== 'all-pages' && ! isset(self::MODULE_ACTIONS[$module])) {
+            $module = 'all-pages';
+        }
+
         return [
             'enabled' => (bool) ($raw['enabled'] ?? false),
             'mode' => $mode,
             'retention_days' => $days,
             'delete_before_date' => $date !== '' ? $date : null,
+            'run_time' => $runTime,
+            'module' => $module,
             'last_run_at' => $raw['last_run_at'] ?? null,
             'last_deleted_count' => max(0, (int) ($raw['last_deleted_count'] ?? 0)),
         ];

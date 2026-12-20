@@ -16,7 +16,8 @@ Schedule::call(function () {
         return;
     }
 
-    $exit = Artisan::call('backup:run', ['--keep' => 7]);
+    $schedModule = BackupScheduleService::get()['module'] ?? 'all';
+    $exit = Artisan::call('backup:run', ['--keep' => 7, '--module' => $schedModule]);
     if ($exit === 0) {
         BackupScheduleService::markRan();
     }
@@ -38,5 +39,5 @@ Schedule::command('forecast:orders')->dailyAt('01:00')->timezone('Asia/Manila')
 Schedule::command('inventory:notify-low-stock')->dailyAt('01:15')->timezone('Asia/Manila')
     ->withoutOverlapping();
 
-Schedule::command('audit:prune')->dailyAt('01:30')->timezone('Asia/Manila')
+Schedule::command('audit:prune')->everyMinute()->timezone('Asia/Manila')
     ->withoutOverlapping();
