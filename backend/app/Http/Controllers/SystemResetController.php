@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ActivityLogger;
+use App\Services\CapacityLimitService;
 use App\Services\ForecastingService;
 use App\Services\SkuGenerator;
 use Illuminate\Http\JsonResponse;
@@ -503,4 +505,76 @@ class SystemResetController extends Controller
         return $count;
     }
 
+    /**
+     * Return live 500-record capacity status across all managed modules.
+     */
+    public function capacityStatus(): JsonResponse
+    {
+        return response()->json([
+            'limit' => CapacityLimitService::MAX_LIMIT,
+            'notice_at' => CapacityLimitService::NOTICE_AT,
+            'warning_at' => CapacityLimitService::WARNING_AT,
+            'modules' => CapacityLimitService::allStatuses(),
+        ]);
+    }
+
+    /**
+     * Permanently delete (NO soft delete) oldest N records or selected IDs
+     * for a module after Step 1 backup confirmation.
+     */
+    public function capacityPrune(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user) {
+            return response()->json(['message' => 'Authentication required.'], 401);
+        }
+
+        $validated = $request->validate([
+            'module' => ['required', 'string', 'in:' . implode(',', array_keys(CapacityLimitService::MODULES))],
+            'delete_all' => ['nullable', 'boolean'],
+            'oldest_count' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'ids' => ['nullable', 'array', 'min:1', 'max:10000'],
+            'ids.*' => ['integer', 'min:1'],
+        ]);
+
+        if (empty($validated['delete_all']) && empty($validated['oldest_count']) && empty($validated['ids'])) {
+            return response()->json([
+                'message' => 'Please specify delete_all, oldest_count, or ids to delete.',
+            ], 422);
+        }
+
+        $module = (string) $validated['module'];
+        $oldestCount = ! empty($validated['delete_all'])
+            ? max(CapacityLimitService::MAX_LIMIT, CapacityLimitService::countFor($module))
+            : (isset($validated['oldest_count']) ? (int) $validated['oldest_count'] : null);
+        $result = CapacityLimitService::prune(
+            $module,
+            $oldestCount,
+            $validated['ids'] ?? null,
+            (int) $user->id
+        );
+
+        $deleted = (int) $result['deleted'];
+        $skipped = (int) $result['skipped'];
+        $status = $result['status'];
+        $label = $status['label'];
+
+        if ($deleted > 0) {
+            ActivityLogger::safe(fn () => ActivityLogger::capacityPruned($user, $label, $deleted, (int) $status['current']));
+        }
+
+        $msg = $deleted > 0
+            ? "Permanently deleted {$deleted} {$label} record(s)."
+            : "No eligible {$label} records could be deleted.";
+        if ($skipped > 0) {
+            $msg .= " ({$skipped} protected or linked account(s) skipped.)";
+        }
+
+        return response()->json([
+            'message' => $msg,
+            'deleted' => $deleted,
+            'skipped' => $skipped,
+            'status' => $status,
+        ]);
+    }
 }
