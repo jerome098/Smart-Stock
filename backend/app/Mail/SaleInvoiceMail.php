@@ -44,7 +44,7 @@ class SaleInvoiceMail extends Mailable
         $formattedTotal = 'PHP ' . number_format($totalAmount, 2);
         $formattedPaid = 'PHP ' . number_format($paymentAmount, 2);
         $formattedChange = 'PHP ' . number_format($changeAmount, 2);
-        $sentAt = now()->format('M d, Y, g:i A');
+        $sentAt = now('Asia/Manila')->format('M d, Y, g:i A');
 
         $itemsRowsHtml = '';
         $itemsText = '';

@@ -45,7 +45,7 @@ class TransactionRefundMail extends Mailable
         $safeReceipt = e($receiptNo);
         $safeUrl = e($transactionsUrl);
         $formattedTotal = 'PHP ' . number_format($totalAmount, 2);
-        $sentAt = now()->format('M d, Y g:i A');
+        $sentAt = now('Asia/Manila')->format('M d, Y g:i A');
 
         $itemsRowsHtml = '';
         $itemsText = '';

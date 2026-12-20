@@ -58,7 +58,7 @@ class LowStockAlertMail extends Mailable
 
         $safeName = e($toName);
         $safeUrl = e($inventoryUrl);
-        $sentAt = now()->format('M d, Y g:i A');
+        $sentAt = now('Asia/Manila')->format('M d, Y g:i A');
         $heading = $isDigest ? 'Daily Low-Stock & Out-of-Stock Digest' : 'Inventory Stock Alert';
         $intro = $isDigest
             ? 'Here is today\'s summary of products that are out of stock or at/below their reorder threshold:'

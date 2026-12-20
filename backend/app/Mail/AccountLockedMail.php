@@ -41,8 +41,8 @@ class AccountLockedMail extends Mailable
         $safeId = e($identifier);
         $safeIp = e($ipAddress);
         $safeUrl = e($resetUrl);
-        $sentAt = now()->format('M d, Y g:i A');
-        $unlockAt = now()->addMinutes($lockMinutes)->format('M d, Y g:i A');
+        $sentAt = now('Asia/Manila')->format('M d, Y g:i A');
+        $unlockAt = now('Asia/Manila')->addMinutes($lockMinutes)->format('M d, Y g:i A');
 
         $this->htmlBody = '<div style="font-family:Arial,sans-serif;max-width:600px">'
             . '<h2 style="color:#b91c1c">Account Temporarily Locked</h2>'

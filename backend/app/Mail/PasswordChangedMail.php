@@ -38,7 +38,7 @@ class PasswordChangedMail extends Mailable
         $safeUsername = e($username);
         $safeSource = e($sourceLabel);
         $safeUrl = e($loginUrl);
-        $sentAt = now()->format('M d, Y g:i A');
+        $sentAt = now('Asia/Manila')->format('M d, Y g:i A');
         $actorHtml = $actorName ? '<li><strong>Updated By:</strong> ' . e($actorName) . '</li>' : '';
         $actorText = $actorName ? "- Updated By: {$actorName}\n" : '';
 
