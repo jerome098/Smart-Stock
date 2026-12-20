@@ -5437,6 +5437,11 @@ body:has(.app-shell) .modal.modal-sale-activity-auto .activity-detail-changes li
     margin-top: 2px;
 }
 
+/* Hide cloned print container on screen */
+#smartstock-print-root {
+    display: none;
+}
+
 /* CSP-safe native print layout for SalesReceiptSlip (works identically on Local and Render) */
 @media print {
     body.is-printing-receipt {
@@ -5447,52 +5452,19 @@ body:has(.app-shell) .modal.modal-sale-activity-auto .activity-detail-changes li
         print-color-adjust: exact !important;
     }
 
-    body.is-printing-receipt * {
-        visibility: hidden !important;
-    }
-
-    body.is-printing-receipt .modal-overlay:has(.modal-receipt),
-    body.is-printing-receipt .modal-receipt,
-    body.is-printing-receipt .modal-receipt .modal-body,
-    body.is-printing-receipt .modal-receipt .receipt-paper-wrap,
-    body.is-printing-receipt .modal-receipt .receipt-paper,
-    body.is-printing-receipt .modal-receipt .receipt-paper * {
-        visibility: visible !important;
-    }
-
-    body.is-printing-receipt .modal-overlay:has(.modal-receipt) {
-        position: static !important;
-        background: transparent !important;
-        padding: 16px !important;
-        display: block !important;
-        overflow: visible !important;
-    }
-
-    body.is-printing-receipt .modal-receipt {
-        position: static !important;
-        width: 100% !important;
-        max-width: 520px !important;
-        min-width: 0 !important;
-        max-height: none !important;
-        margin: 0 auto !important;
-        padding: 0 !important;
-        border: 0 !important;
-        box-shadow: none !important;
-        background: transparent !important;
-        overflow: visible !important;
-    }
-
-    body.is-printing-receipt .modal-receipt .modal-head,
-    body.is-printing-receipt .modal-receipt .receipt-slip-actions {
+    body.is-printing-receipt > *:not(#smartstock-print-root) {
         display: none !important;
     }
 
-    body.is-printing-receipt .modal-receipt .modal-body {
+    body.is-printing-receipt > #smartstock-print-root {
+        display: block !important;
+        width: 100% !important;
+        max-width: 540px !important;
+        margin: 16px auto !important;
         padding: 0 !important;
-        overflow: visible !important;
     }
 
-    body.is-printing-receipt .modal-receipt .receipt-paper {
+    body.is-printing-receipt #smartstock-print-root .receipt-paper {
         background: #fcfbf7 !important;
         color: #1b2430 !important;
         border: 1.5px solid #2b3a4a !important;
@@ -5500,48 +5472,48 @@ body:has(.app-shell) .modal.modal-sale-activity-auto .activity-detail-changes li
         border-radius: 0 !important;
     }
 
-    body.is-printing-receipt .modal-receipt .receipt-paper-top {
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-top {
         border-bottom-color: #2b3a4a !important;
     }
 
-    body.is-printing-receipt .modal-receipt .receipt-paper-no {
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-no {
         color: #c81e1e !important;
     }
 
-    body.is-printing-receipt .modal-receipt .receipt-paper-label,
-    body.is-printing-receipt .modal-receipt .receipt-paper-no-label,
-    body.is-printing-receipt .modal-receipt .receipt-paper-total-sub,
-    body.is-printing-receipt .modal-receipt .receipt-paper-footer {
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-label,
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-no-label,
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-total-sub,
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-footer {
         color: #52606d !important;
     }
 
-    body.is-printing-receipt .modal-receipt .receipt-paper-field {
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-field {
         border-bottom-color: #9aa5b1 !important;
     }
 
-    body.is-printing-receipt .modal-receipt .receipt-paper-table-wrap,
-    body.is-printing-receipt .modal-receipt .receipt-paper-table-wrap.is-scrollable {
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-table-wrap,
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-table-wrap.is-scrollable {
         max-height: none !important;
         overflow: visible !important;
     }
 
-    body.is-printing-receipt .modal-receipt .receipt-paper-table {
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-table {
         border-color: #2b3a4a !important;
     }
 
-    body.is-printing-receipt .modal-receipt .receipt-paper-table th,
-    body.is-printing-receipt .modal-receipt .receipt-paper-table td {
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-table th,
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-table td {
         border-color: #9aa5b1 !important;
         color: #1b2430 !important;
     }
 
-    body.is-printing-receipt .modal-receipt .receipt-paper-table thead th,
-    body.is-printing-receipt .modal-receipt .receipt-paper-table tfoot tr.receipt-paper-grand td {
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-table thead th,
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-table tfoot tr.receipt-paper-grand td {
         background: #eef1f4 !important;
         color: #1b2430 !important;
     }
 
-    body.is-printing-receipt .modal-receipt .receipt-paper-table .col-item {
+    body.is-printing-receipt #smartstock-print-root .receipt-paper-table .col-item {
         white-space: normal !important;
     }
 }
