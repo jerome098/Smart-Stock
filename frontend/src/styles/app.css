@@ -3913,8 +3913,15 @@ body.confirm-over-modal .confirm-provider-layer .modal-overlay {
 .toast-success .toast-icon { background: rgba(255, 255, 255, 0.22); color: #fff; }
 .toast-error { background: var(--danger); border-color: var(--danger); color: #fff; }
 .toast-error .toast-icon { background: rgba(255, 255, 255, 0.22); color: #fff; }
-.toast-text { flex: 1; }
-.toast-close { color: rgba(255, 255, 255, 0.85); font-size: 12px; }
+.toast-text {
+    flex: 1;
+    min-width: 0;
+    font-weight: 600;
+    font-size: 13.5px;
+    line-height: 1.35;
+}
+
+.toast-close { color: rgba(255, 255, 255, 0.85); font-size: 12px; flex-shrink: 0; }
 .toast-close:hover { color: #fff; }
 
 @keyframes toast-in {

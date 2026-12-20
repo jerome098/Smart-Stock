@@ -259,7 +259,7 @@ export default function Backups() {
             }
             const res = await post('/api/backups/run', payload);
             setBackupModalOpen(false);
-            setToast({ tone: 'success', text: res?.message || 'Backup created successfully.' });
+            setToast({ tone: 'success', text: 'Backup created' });
             refresh();
         } catch (err) {
             setBackupModalError(validationMessages(err)[0] ?? err.message ?? 'Could not run backup right now.');
@@ -284,7 +284,10 @@ export default function Backups() {
             });
             window.dispatchEvent(new CustomEvent('smartstock:backup-schedule-updated'));
             setBackupModalOpen(false);
-            setToast({ tone: 'success', text: res?.message || 'Automatic backup schedule updated.' });
+            setToast({
+                tone: 'success',
+                text: scheduleDraft.enabled ? 'Automatic backup turned on' : 'Automatic backup turned off',
+            });
             refresh();
         } catch (err) {
             setBackupModalError(validationMessages(err)[0] ?? err.message ?? 'Could not save backup schedule.');
@@ -471,7 +474,7 @@ export default function Backups() {
             const response = await del(`/api/backups/${file}`);
 
             setDeleteConfirm(null);
-            setToast({ tone: 'success', text: response?.message ?? 'Backup deleted successfully.' });
+            setToast({ tone: 'success', text: 'Backup deleted' });
             await refresh();
         } catch (err) {
             setDeleteError(validationMessages(err)[0] ?? err.message ?? 'Could not delete the backup.');
@@ -517,7 +520,7 @@ export default function Backups() {
             downloadDumpAsExcel(dump, file);
 
             setDownloadConfirm(null);
-            setToast({ tone: 'success', text: 'Backup downloaded as Excel (.xlsx).' });
+            setToast({ tone: 'success', text: 'Backup downloaded' });
 
             const feed = await get('/api/activity/recent', {
                 limit: 12,

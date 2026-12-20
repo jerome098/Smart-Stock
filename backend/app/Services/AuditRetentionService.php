@@ -52,6 +52,7 @@ class AuditRetentionService
             'delete_before_date' => null,
             'run_time' => '01:30',
             'module' => 'all-pages',
+            'next_run_at' => null,
             'last_run_at' => null,
             'last_deleted_count' => 0,
         ];
@@ -82,10 +83,19 @@ class AuditRetentionService
         if (! array_key_exists('last_run_at', $input)) {
             $changed = ($next['run_time'] ?? null) !== ($current['run_time'] ?? null)
                 || ($next['mode'] ?? null) !== ($current['mode'] ?? null)
+                || ($next['delete_before_date'] ?? null) !== ($current['delete_before_date'] ?? null)
                 || ($next['module'] ?? 'all') !== ($current['module'] ?? 'all')
                 || (! empty($next['enabled']) && empty($current['enabled']));
             if ($changed) {
                 $next['last_run_at'] = null;
+            }
+
+            // Compute exact future next_run_at in Asia/Manila whenever enabled or schedule changed
+            // so turning Auto-Delete on with a future date/time (e.g. tomorrow 3:58 AM) NEVER fires early.
+            if (! empty($next['enabled']) && ($changed || empty($next['next_run_at']))) {
+                $next['next_run_at'] = self::computeNextRunAt($next);
+            } elseif (empty($next['enabled'])) {
+                $next['next_run_at'] = null;
             }
         }
 
@@ -297,6 +307,41 @@ class AuditRetentionService
         return $totalDeleted;
     }
 
+    public static function computeNextRunAt(array $cfg, ?CarbonImmutable $now = null): ?string
+    {
+        $manilaNow = ($now ?? CarbonImmutable::now('Asia/Manila'))->setTimezone('Asia/Manila');
+        $runTime = (string) ($cfg['run_time'] ?? '01:30');
+        if (! preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $runTime)) {
+            $runTime = '01:30';
+        }
+
+        if (($cfg['mode'] ?? 'days') === 'date' && ! empty($cfg['delete_before_date'])) {
+            try {
+                $scheduled = CarbonImmutable::createFromFormat(
+                    'Y-m-d H:i',
+                    "{$cfg['delete_before_date']} {$runTime}",
+                    'Asia/Manila'
+                );
+                return $scheduled->toIso8601String();
+            } catch (\Throwable) {
+                // Fall through to daily time calculation
+            }
+        }
+
+        $todayAtTime = CarbonImmutable::createFromFormat(
+            'Y-m-d H:i',
+            $manilaNow->format('Y-m-d') . ' ' . $runTime,
+            'Asia/Manila'
+        );
+
+        // If today's time has already passed (or is right now), schedule for tomorrow at run_time.
+        if ($todayAtTime->lessThanOrEqualTo($manilaNow)) {
+            $todayAtTime = $todayAtTime->addDay();
+        }
+
+        return $todayAtTime->toIso8601String();
+    }
+
     public static function pruneIfDue(?CarbonImmutable $now = null): ?array
     {
         $cfg = self::get();
@@ -305,9 +350,39 @@ class AuditRetentionService
         }
 
         $manilaNow = ($now ?? CarbonImmutable::now('Asia/Manila'))->setTimezone('Asia/Manila');
-        $runTime = (string) ($cfg['run_time'] ?? '01:30');
-        if ($manilaNow->format('H:i') < $runTime) {
-            return null;
+
+        // 1. Respect explicit scheduled next_run_at timestamp (prevents firing early across midnight)
+        if (! empty($cfg['next_run_at'])) {
+            try {
+                $nextRun = CarbonImmutable::parse($cfg['next_run_at'])->setTimezone('Asia/Manila');
+                if ($manilaNow->lessThan($nextRun)) {
+                    return null;
+                }
+            } catch (\Throwable) {
+                // Fall through to date/time checks
+            }
+        }
+
+        // 2. For Exact Date mode, never fire before the scheduled date + time arrives in Manila
+        if (($cfg['mode'] ?? 'days') === 'date' && ! empty($cfg['delete_before_date'])) {
+            $runTime = (string) ($cfg['run_time'] ?? '01:30');
+            try {
+                $scheduled = CarbonImmutable::createFromFormat(
+                    'Y-m-d H:i',
+                    "{$cfg['delete_before_date']} {$runTime}",
+                    'Asia/Manila'
+                );
+                if ($manilaNow->lessThan($scheduled)) {
+                    return null;
+                }
+            } catch (\Throwable) {
+                // Continue
+            }
+        } else {
+            $runTime = (string) ($cfg['run_time'] ?? '01:30');
+            if ($manilaNow->format('H:i') < $runTime) {
+                return null;
+            }
         }
 
         if (! empty($cfg['last_run_at'])) {
@@ -321,7 +396,16 @@ class AuditRetentionService
             }
         }
 
-        return self::pruneNow();
+        $result = self::pruneNow();
+
+        // Reset auto-delete back to OFF after completing so it never runs again unintentionally.
+        self::save([
+            'enabled' => false,
+            'next_run_at' => null,
+            'last_run_at' => $manilaNow->toIso8601String(),
+        ]);
+
+        return $result;
     }
 
     private static function normalize(array $raw): array
@@ -354,6 +438,7 @@ class AuditRetentionService
             'delete_before_date' => $date !== '' ? $date : null,
             'run_time' => $runTime,
             'module' => $module,
+            'next_run_at' => $raw['next_run_at'] ?? null,
             'last_run_at' => $raw['last_run_at'] ?? null,
             'last_deleted_count' => max(0, (int) ($raw['last_deleted_count'] ?? 0)),
         ];

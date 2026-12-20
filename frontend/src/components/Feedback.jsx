@@ -20,12 +20,45 @@ export function Alert({ tone = 'info', children, onClose }) {
 }
 
 /**
+ * Keep global toast notifications short and readable (3-second ephemeral banner).
+ * Strips verbose trailing notes/extra sentences so toasts stay crisp and never
+ * sprawl across 4-5 lines or get cut off mid-word.
+ */
+function formatShortToast(children) {
+    if (typeof children !== 'string') {
+        return children;
+    }
+
+    let text = children.trim();
+    if (!text) return '';
+
+    // Keep first line if multi-line
+    const nlIdx = text.indexOf('\n');
+    if (nlIdx > 0) {
+        text = text.slice(0, nlIdx).trim();
+    }
+
+    // Keep first concise sentence if multi-sentence
+    const sentenceIdx = text.indexOf('. ');
+    if (sentenceIdx > 0 && sentenceIdx < text.length - 2) {
+        text = text.slice(0, sentenceIdx + 1).trim();
+    }
+
+    // Strip long trailing parenthetical notes when overall text is verbose
+    if (text.length > 44) {
+        text = text.replace(/\s*\([^)]*\)\.?\s*$/, '').trim();
+    }
+
+    return text;
+}
+
+/**
  * Floating toast notification, pinned to the bottom-right. Auto-dismisses after
  * `duration` ms and stays put on screen (never shifts page layout or scroll).
  * A progress bar along the bottom edge shrinks over the same `duration`, so the
  * visual countdown and the dismiss timer always stay in step.
  */
-export function Toast({ tone = 'success', children, onClose, duration = 3200 }) {
+export function Toast({ tone = 'success', title = null, children, onClose, duration = 3200 }) {
     // Wait until any active confirmation modal finishes its "Saving…" / "Adding…"
     // animation and closes before displaying the toast and starting its timer.
     const confirmBusy = useConfirmBusy();
@@ -35,15 +68,17 @@ export function Toast({ tone = 'success', children, onClose, duration = 3200 }) 
     const closeRef = useRef(onClose);
     closeRef.current = onClose;
 
+    const displayText = title ? title : formatShortToast(children);
+
     useEffect(() => {
-        if (!children || confirmBusy) {
+        if (!displayText || confirmBusy) {
             return undefined;
         }
         const timer = setTimeout(() => closeRef.current?.(), duration);
         return () => clearTimeout(timer);
-    }, [children, duration, confirmBusy]);
+    }, [displayText, duration, confirmBusy]);
 
-    if (!children || confirmBusy) {
+    if (!displayText || confirmBusy) {
         return null;
     }
 
@@ -55,7 +90,7 @@ export function Toast({ tone = 'success', children, onClose, duration = 3200 }) 
                 style={{ '--toast-duration': `${duration}ms` }}
             >
                 <span className="toast-icon" aria-hidden="true">{tone === 'error' ? '!' : '✓'}</span>
-                <span className="toast-text">{children}</span>
+                <span className="toast-text">{displayText}</span>
                 <button type="button" className="toast-close" onClick={onClose} aria-label="Dismiss">✕</button>
                 <span className="toast-progress" aria-hidden="true" />
             </div>
