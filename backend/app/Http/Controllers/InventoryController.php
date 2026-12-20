@@ -899,15 +899,20 @@ public function getProducts(Request $request): JsonResponse
             ]);
         }
 
-        $snapshot = $product->toArray();
+        if (! $product->is_active) {
+            return response()->json([
+                'message' => 'Product is already deactivated.',
+                'product' => $product,
+            ]);
+        }
+
+        $product->update(['is_active' => false]);
 
         ActivityLogger::safe(fn () => ActivityLogger::productDeactivated($user, $product));
 
-        $product->delete();
-
         return response()->json([
-            'message' => 'Product permanently deleted.',
-            'product' => $snapshot,
+            'message' => 'Product deactivated successfully.',
+            'product' => $product->fresh(),
         ]);
     }
 

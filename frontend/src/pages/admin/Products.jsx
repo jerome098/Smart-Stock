@@ -262,14 +262,6 @@ const PRODUCT_TABS = [
         emptySub: 'Deactivated products will appear here and can be reactivated anytime.',
     },
     {
-        key: 'inactive_supplier',
-        label: 'Inactive Supplier',
-        title: 'Inactive Supplier Products',
-        description: 'Products deactivated because their linked supplier was removed.',
-        emptyTitle: 'No inactive-supplier products',
-        emptySub: 'Products whose supplier was removed will appear here.',
-    },
-    {
         key: 'defect',
         label: 'Defect Items',
         title: 'Defect Items',
@@ -284,14 +276,6 @@ const PRODUCT_TABS = [
         description: 'Products without a selling price set yet (₱0.00).',
         emptyTitle: 'No unpriced products',
         emptySub: 'Products waiting for a selling price will appear here.',
-    },
-    {
-        key: 'all_products',
-        label: 'All',
-        title: 'All Products',
-        description: 'Overview of all products across every status.',
-        emptyTitle: 'No products yet',
-        emptySub: 'Receive stock in Stock Inventory to populate this list.',
     },
 ];
 
@@ -665,16 +649,9 @@ export default function Products() {
                 return false;
             }
 
-            if (activeFilter) {
-                const isActive = Boolean(product.is_active);
-                if (activeFilter === 'active' ? !isActive : isActive) {
-                    return false;
-                }
-            }
-
             if (statusFilter) {
-                const state = stockState(product);
-                if (state.key !== statusFilter) {
+                const unitVal = String(product.receiving_unit ?? '').trim();
+                if (unitVal !== statusFilter) {
                     return false;
                 }
             }
@@ -682,6 +659,15 @@ export default function Products() {
             return true;
         });
     }, [tabProducts, search, categoryFilter, activeFilter, statusFilter]);
+
+    const unitOptions = useMemo(() => {
+        const set = new Set();
+        listedProducts.forEach((p) => {
+            const u = String(p?.receiving_unit ?? '').trim();
+            if (u) set.add(u);
+        });
+        return Array.from(set).sort((a, b) => a.localeCompare(b));
+    }, [listedProducts]);
 
     useEffect(() => {
         if (!activeStat) return undefined;
@@ -1775,7 +1761,7 @@ export default function Products() {
                             </div>
                         </div>
                         <div className="filter-shell">
-                            <div className="filter-grid">
+                            <div className="filter-grid" style={{ gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto' }}>
                                 {[0, 1, 2, 3].map((i) => (
                                     <div key={i} className="field">
                                         <span className="skeleton skeleton-sm" />
@@ -1964,7 +1950,7 @@ export default function Products() {
                             </div>
                         </div>
                         <div className="filter-shell">
-                            <div className="filter-grid">
+                            <div className="filter-grid" style={{ gridTemplateColumns: 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr) auto' }}>
                                 <label className="field">
                                     <span>Search</span>
                                     <input
@@ -1988,29 +1974,16 @@ export default function Products() {
                                     </select>
                                 </label>
                                 <label className="field">
-                                    <span>Status</span>
+                                    <span>Unit</span>
                                     <select
                                         className="input"
                                         value={statusFilter}
                                         onChange={(event) => setStatusFilter(event.target.value)}
                                     >
-                                        <option value="">All statuses</option>
-                                        <option value="in">In stock</option>
-                                        <option value="low">Low stock</option>
-                                        <option value="out">Out of stock</option>
-                                        <option value="deactivated">Deactivated</option>
-                                    </select>
-                                </label>
-                                <label className="field">
-                                    <span>Availability</span>
-                                    <select
-                                        className="input"
-                                        value={activeFilter}
-                                        onChange={(event) => setActiveFilter(event.target.value)}
-                                    >
-                                        <option value="">All products</option>
-                                        <option value="active">Active only</option>
-                                        <option value="inactive">Deactivated only</option>
+                                        <option value="">All units</option>
+                                        {unitOptions.map((unit) => (
+                                            <option key={unit} value={unit}>{unit}</option>
+                                        ))}
                                     </select>
                                 </label>
                                 <div className="field">
