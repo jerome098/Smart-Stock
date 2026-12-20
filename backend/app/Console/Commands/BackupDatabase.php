@@ -37,7 +37,7 @@ class BackupDatabase extends Command
             mkdir($dir, 0755, true);
         }
 
-        $stamp = now()->format('Ymd-His');
+        $stamp = now('Asia/Manila')->format('Ymd-His');
         $connection = config('database.default');
         $driver = config("database.connections.{$connection}.driver", $connection);
 
@@ -83,7 +83,7 @@ class BackupDatabase extends Command
             'connection' => $connection,
             'driver' => $driver,
             'module' => $module,
-            'exported_at' => now()->toDateTimeString(),
+            'exported_at' => now('Asia/Manila')->toDateTimeString(),
             'range' => [
                 'preset' => $range,
                 'from' => $from,

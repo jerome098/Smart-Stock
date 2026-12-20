@@ -7,6 +7,7 @@ use App\Services\BackupScheduleService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
@@ -101,13 +102,16 @@ class BackupController extends Controller
         $items = [];
 
         if (Schema::hasTable('backups')) {
+            $appTz = (string) config('app.timezone', 'UTC');
             foreach (DB::table('backups')->get() as $row) {
                 $items[$row->filename] = [
                     'name' => $row->filename,
                     'backup_type' => $this->detectBackupType($row->filename),
                     'size_bytes' => (int) $row->size_bytes,
                     'size_human' => $this->humanSize((int) $row->size_bytes),
-                    'modified' => date('M d, Y g:i A', (int) strtotime((string) $row->created_at)),
+                    'modified' => Carbon::parse((string) $row->created_at, $appTz)
+                        ->setTimezone('Asia/Manila')
+                        ->format('M d, Y g:i A'),
                     'type' => 'Excel',
                 ];
             }
@@ -126,7 +130,9 @@ class BackupController extends Controller
                 'backup_type' => $this->detectBackupType($name),
                 'size_bytes' => (int) filesize($path),
                 'size_human' => $this->humanSize((int) filesize($path)),
-                'modified' => date('M d, Y g:i A', (int) filemtime($path)),
+                'modified' => Carbon::createFromTimestamp((int) filemtime($path), 'UTC')
+                    ->setTimezone('Asia/Manila')
+                    ->format('M d, Y g:i A'),
                 'type' => 'Excel',
             ];
         }
