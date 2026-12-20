@@ -300,6 +300,7 @@ export default function Categories() {
     const [capacityCleanupOpen, setCapacityCleanupOpen] = useState(false);
     const [capacityPrompt, setCapacityPrompt] = useState(null);
     const [form, setForm] = useState(EMPTY);
+    const [catSuggestOpen, setCatSuggestOpen] = useState(false);
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState(null);
     const [fieldErrors, setFieldErrors] = useState([]);
@@ -528,10 +529,22 @@ export default function Categories() {
 
     const selectAllDescRef = useRef(null);
 
-    const activePreset = useMemo(
-        () => CATEGORY_PRESETS.find((preset) => preset.name === form.category_choice) ?? null,
-        [form.category_choice],
-    );
+    const availablePresets = useMemo(() => {
+        const existingNames = categories.map((c) => String(c?.name ?? '').trim()).filter(Boolean);
+        return CATEGORY_PRESETS.filter((preset) => !isCatPlaceholderTaken(preset.name, existingNames));
+    }, [categories]);
+
+    const matchingPresets = useMemo(() => {
+        const q = form.category_choice.trim().toLowerCase();
+        if (!q) return [];
+        return availablePresets.filter((preset) => preset.name.toLowerCase().includes(q));
+    }, [availablePresets, form.category_choice]);
+
+    const activePreset = useMemo(() => {
+        const typed = form.category_choice.trim().toLowerCase();
+        if (!typed) return null;
+        return availablePresets.find((preset) => preset.name.toLowerCase() === typed) ?? null;
+    }, [availablePresets, form.category_choice]);
 
     const presetDescriptions = (activePreset?.descriptions ?? []).slice(0, 5);
     const allDescSelected = presetDescriptions.length > 0
@@ -567,28 +580,32 @@ export default function Categories() {
     function closeAddModal() {
         if (saving) return;
         setShowAdd(false);
+        setCatSuggestOpen(false);
         setForm(EMPTY);
         setFormError(null);
         setFieldErrors([]);
     }
 
     function resolveAddCategoryPayload() {
-        const resolvedName = form.category_choice === 'other'
-            ? form.category_other.trim()
-            : form.category_choice.trim();
+        const resolvedName = form.category_choice.trim();
 
         if (!resolvedName) {
-            setFormError(
-                form.category_choice === 'other'
-                    ? 'Please enter a category name.'
-                    : 'Please select a category name.',
-            );
+            setFormError('Please enter a category name.');
+            setFieldErrors([]);
+            return null;
+        }
+
+        const duplicateAdd = categories.some(
+            (cat) => String(cat?.name ?? '').trim().toLowerCase() === resolvedName.toLowerCase(),
+        );
+        if (duplicateAdd) {
+            setFormError(`Category "${resolvedName}" already exists.`);
             setFieldErrors([]);
             return null;
         }
 
         let resolvedDescription = '';
-        if (form.category_choice === 'other') {
+        if (!activePreset) {
             const customParts = (form.custom_descriptions ?? [])
                 .filter((row) => row.checked && row.text.trim())
                 .map((row) => row.text.trim());
@@ -677,6 +694,14 @@ export default function Categories() {
         const trimmedDescription = editForm.description.trim();
         if (!trimmedName) {
             setEditError('Please enter a category name.');
+            return false;
+        }
+        const duplicateEdit = categories.some(
+            (cat) => cat.id !== editCategory?.id
+                && String(cat?.name ?? '').trim().toLowerCase() === trimmedName.toLowerCase(),
+        );
+        if (duplicateEdit) {
+            setEditError(`Category "${trimmedName}" already exists.`);
             return false;
         }
         if (!trimmedDescription) {
@@ -1325,70 +1350,21 @@ export default function Categories() {
                         <div className="field">
                             <span className="field-label">
                                 Category name
-                                <InfoTip text="Choose a hardware category from the list, or select 'Other…' to specify a custom category." />
+                                <InfoTip text="Type a category name. Matching non-duplicate suggestions will appear as you type." />
                                 <span className="text-danger">*</span>
                             </span>
-                            {form.category_choice === 'other' ? (
-                                <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                                    <input
-                                        type="text"
-                                        className="input"
-                                        style={{ paddingRight: 36 }}
-                                        maxLength={100}
-                                        placeholder={catPlaceholder.name || 'Specify category…'}
-                                        autoFocus
-                                        disabled={saving}
-                                        value={form.category_other}
-                                        onChange={(e) => {
-                                            setForm((c) => ({ ...c, category_other: e.target.value }));
-                                            setFormError(null);
-                                        }}
-                                    />
-                                    <button
-                                        type="button"
-                                        disabled={saving}
-                                        onClick={() => {
-                                            setForm((c) => ({
-                                                ...c,
-                                                category_choice: '',
-                                                category_other: '',
-                                                selected_descriptions: [],
-                                                description_other_checked: false,
-                                                description_other: '',
-                                                custom_description_checked: false,
-                                                custom_description: '',
-                                            }));
-                                            setFormError(null);
-                                        }}
-                                        title="Back to category list"
-                                        aria-label="Back to category list"
-                                        style={{
-                                            position: 'absolute',
-                                            right: 4,
-                                            top: '50%',
-                                            transform: 'translateY(-50%)',
-                                            width: 28,
-                                            height: 28,
-                                            border: 'none',
-                                            background: 'transparent',
-                                            color: 'var(--muted)',
-                                            cursor: 'pointer',
-                                            display: 'inline-flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            borderRadius: 6,
-                                        }}
-                                    >
-                                        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                                            <polyline points="6 9 12 15 18 9" />
-                                        </svg>
-                                    </button>
-                                </div>
-                            ) : (
-                                <select
+                            <div style={{ position: 'relative' }}>
+                                <input
+                                    type="text"
                                     className="input"
+                                    data-allow-special="true"
+                                    maxLength={100}
+                                    placeholder={catPlaceholder.name || 'e.g. Power Tools'}
+                                    autoFocus
                                     disabled={saving}
                                     value={form.category_choice}
+                                    onFocus={() => setCatSuggestOpen(true)}
+                                    onBlur={() => setTimeout(() => setCatSuggestOpen(false), 150)}
                                     onChange={(e) => {
                                         const val = e.target.value;
                                         setForm((c) => ({
@@ -1399,18 +1375,59 @@ export default function Categories() {
                                             description_other_checked: false,
                                             description_other: '',
                                         }));
+                                        setCatSuggestOpen(true);
                                         setFormError(null);
                                     }}
-                                >
-                                    <option value="" disabled hidden>Select category</option>
-                                    {CATEGORY_PRESETS.map((preset) => (
-                                        <option key={preset.name} value={preset.name}>
-                                            {preset.name}
-                                        </option>
-                                    ))}
-                                    <option value="other">Other…</option>
-                                </select>
-                            )}
+                                />
+                                {catSuggestOpen && matchingPresets.length > 0 && !activePreset && (
+                                    <div
+                                        style={{
+                                            position: 'absolute',
+                                            top: 'calc(100% + 4px)',
+                                            left: 0,
+                                            right: 0,
+                                            zIndex: 30,
+                                            background: 'var(--surface, #fff)',
+                                            border: '1px solid var(--border, #e2e8f0)',
+                                            borderRadius: 8,
+                                            boxShadow: '0 8px 24px rgba(15, 23, 42, 0.12)',
+                                            maxHeight: 180,
+                                            overflowY: 'auto',
+                                        }}
+                                    >
+                                        {matchingPresets.map((preset) => (
+                                            <button
+                                                key={preset.name}
+                                                type="button"
+                                                onMouseDown={(e) => {
+                                                    e.preventDefault();
+                                                    setForm((c) => ({
+                                                        ...c,
+                                                        category_choice: preset.name,
+                                                        selected_descriptions: [],
+                                                        description_other_checked: false,
+                                                        description_other: '',
+                                                    }));
+                                                    setCatSuggestOpen(false);
+                                                    setFormError(null);
+                                                }}
+                                                style={{
+                                                    display: 'block',
+                                                    width: '100%',
+                                                    textAlign: 'left',
+                                                    padding: '8px 12px',
+                                                    border: 'none',
+                                                    background: 'transparent',
+                                                    cursor: 'pointer',
+                                                    fontSize: 13.5,
+                                                }}
+                                            >
+                                                {preset.name}
+                                            </button>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
                         </div>
 
                         <div className="field">

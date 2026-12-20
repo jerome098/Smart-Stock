@@ -105,10 +105,6 @@ function validateTextForTarget(event, target, text, { isPasteOrDrop = false } = 
         return;
     }
 
-    if (isPasteOrDrop && target instanceof HTMLInputElement && target.name === 'username') {
-        return;
-    }
-
     const normalizedText = isPasteOrDrop && target instanceof HTMLInputElement
         ? text.replace(/[\r\n]+/g, '')
         : text;

@@ -621,14 +621,19 @@ export default function Products() {
     }, [queuedProducts.length]);
 
     const categories = useMemo(() => {
-        const set = new Set();
-        listedProducts.forEach((product) => {
-            if (product.category) {
-                set.add(product.category);
+        const map = new Map();
+        const addCat = (raw) => {
+            const trimmed = String(raw ?? '').trim();
+            if (!trimmed) return;
+            const key = trimmed.toLowerCase();
+            if (!map.has(key)) {
+                map.set(key, trimmed);
             }
-        });
-        return Array.from(set).sort((a, b) => a.localeCompare(b));
-    }, [listedProducts]);
+        };
+        categoriesList.forEach((cat) => addCat(cat?.name));
+        listedProducts.forEach((product) => addCat(product?.category));
+        return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+    }, [categoriesList, listedProducts]);
 
     const dropdownCategories = useMemo(() => {
         const set = new Set();
@@ -1249,7 +1254,6 @@ export default function Products() {
             const payload = {
                 id: editProduct.id,
                 name: String(editForm.name ?? '').trim(),
-                sku: String(editForm.sku ?? '').trim(),
                 category: String(editForm.category ?? '').trim() || null,
                 price: Number(editForm.price),
                 current_stock: Number(editForm.current_stock),
@@ -2714,6 +2718,7 @@ export default function Products() {
                     onClose={() => setAdjustProduct(null)}
                 >
                     <form className="form" onSubmit={confirmBefore({ tone: 'warning', title: 'Apply stock adjustment?', description: 'The on-hand count will change and be logged in the audit trail.', confirmLabel: 'Apply' }, handleAdjust)}>
+                        {adjustError && <div className="alert alert-error">{adjustError}</div>}
                         <div className="field">
                             <span className="field-label">Product</span>
                             <div className="readonly-value readonly-static">{adjustProduct.name}</div>
