@@ -6,6 +6,14 @@ import InfoTip from '../../components/InfoTip.jsx';
 import Tooltip from '../../components/Tooltip.jsx';
 import Alert, { FieldError, Toast } from '../../components/Feedback.jsx';
 import MessageDialog from '../../components/MessageDialog.jsx';
+import {
+    CapacityCleanupModal,
+    CapacityMenuButton,
+    CapacityThresholdDialog,
+    CAPACITY_LIMIT,
+    getCapacityLevel,
+    isCapacityLimitError,
+} from '../../components/CapacityGuard.jsx';
 import SampleDataModal from '../../components/SampleDataModal.jsx';
 import DevOnly from '../../components/DevOnly.jsx';
 import { del, get, post, put, validationMessages } from '../../lib/api.js';
@@ -248,6 +256,8 @@ export default function Suppliers() {
     const [toast, setToast] = useState(null);
 
     const [showAdd, setShowAdd] = useState(false);
+    const [capacityCleanupOpen, setCapacityCleanupOpen] = useState(false);
+    const [capacityPrompt, setCapacityPrompt] = useState(null);
     const [form, setForm] = useState(EMPTY);
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState(null);
@@ -578,8 +588,26 @@ export default function Suppliers() {
             setShowAdd(false);
             rotateSupPlaceholder(supPlaceholder.name, [resolvedName]);
             notifyConnectedNav('supplierAdded', 1);
-            await refresh();
+            if (response?.supplier?.id != null) {
+                setSuppliers((prev) => [
+                    response.supplier,
+                    ...prev.filter((s) => s.id !== response.supplier.id),
+                ]);
+            }
+            const nextCount = suppliers.length + 1;
+            const lvl = getCapacityLevel(nextCount);
+            if (lvl === 'full') {
+                setCapacityCleanupOpen(true);
+            } else if (lvl === 'notice' || lvl === 'warning') {
+                setCapacityPrompt({ level: lvl, count: nextCount });
+            }
+            void refresh();
         } catch (err) {
+            if (isCapacityLimitError(err)) {
+                setShowAdd(false);
+                setCapacityCleanupOpen(true);
+                return;
+            }
             setFormError(err.message);
             setFieldErrors(validationMessages(err));
         } finally {
@@ -873,6 +901,10 @@ export default function Suppliers() {
                         type="button"
                         className="btn btn-primary"
                         onClick={() => {
+                            if (suppliers.length >= CAPACITY_LIMIT) {
+                                setCapacityCleanupOpen(true);
+                                return;
+                            }
                             setFormError(null);
                             setFieldErrors([]);
                             setShowAdd(true);
@@ -946,6 +978,11 @@ export default function Suppliers() {
                         <h3>Supplier List</h3>
                         <p className="muted">Every active supplier with its contact details and date added.</p>
                     </div>
+                    <CapacityMenuButton
+                        label="Suppliers"
+                        count={suppliers.length}
+                        onOpenCleanup={() => setCapacityCleanupOpen(true)}
+                    />
                     <div className="activity-options" ref={suppliersOptionsRef}>
                         <button
                             type="button"
@@ -1645,6 +1682,25 @@ export default function Suppliers() {
                     onClose={() => setEditError(null)}
                 />
             )}
+
+            <CapacityThresholdDialog
+                level={capacityPrompt?.level}
+                label="Suppliers"
+                count={capacityPrompt?.count ?? suppliers.length}
+                onClose={() => setCapacityPrompt(null)}
+                onOpenCleanup={() => setCapacityCleanupOpen(true)}
+            />
+
+            <CapacityCleanupModal
+                open={capacityCleanupOpen}
+                module="suppliers"
+                label="Suppliers"
+                count={suppliers.length}
+                onClose={() => setCapacityCleanupOpen(false)}
+                onCleaned={async () => {
+                    await refresh();
+                }}
+            />
         </div>
     );
 }
