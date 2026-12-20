@@ -3,6 +3,14 @@ import { usePageLoadbar } from '../../components/PageLoadbar.jsx';
 import Modal, { MODAL_INFO_ICON } from '../../components/Modal.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import MessageDialog from '../../components/MessageDialog.jsx';
+import {
+    CapacityCleanupModal,
+    CapacityMenuButton,
+    CapacityThresholdDialog,
+    CAPACITY_LIMIT,
+    getCapacityLevel,
+    isCapacityLimitError,
+} from '../../components/CapacityGuard.jsx';
 import SampleDataModal from '../../components/SampleDataModal.jsx';
 import DevOnly from '../../components/DevOnly.jsx';
 import InfoTip from '../../components/InfoTip.jsx';
@@ -289,6 +297,8 @@ export default function Categories() {
     const [toast, setToast] = useState(null);
 
     const [showAdd, setShowAdd] = useState(false);
+    const [capacityCleanupOpen, setCapacityCleanupOpen] = useState(false);
+    const [capacityPrompt, setCapacityPrompt] = useState(null);
     const [form, setForm] = useState(EMPTY);
     const [saving, setSaving] = useState(false);
     const [formError, setFormError] = useState(null);
@@ -628,8 +638,26 @@ export default function Categories() {
             setShowAdd(false);
             rotateCatPlaceholder(catPlaceholder.name, [resolvedName]);
             notifyConnectedNav('categoryAdded', 1);
-            await refresh();
+            if (response?.category?.id != null) {
+                setCategories((prev) => [
+                    response.category,
+                    ...prev.filter((c) => c.id !== response.category.id),
+                ]);
+            }
+            const nextCount = categories.length + 1;
+            const lvl = getCapacityLevel(nextCount);
+            if (lvl === 'full') {
+                setCapacityCleanupOpen(true);
+            } else if (lvl === 'notice' || lvl === 'warning') {
+                setCapacityPrompt({ level: lvl, count: nextCount });
+            }
+            void refresh();
         } catch (err) {
+            if (isCapacityLimitError(err)) {
+                setShowAdd(false);
+                setCapacityCleanupOpen(true);
+                return;
+            }
             setFormError(err.message);
             setFieldErrors(validationMessages(err));
         } finally {
@@ -876,6 +904,10 @@ export default function Categories() {
                         type="button"
                         className="btn btn-primary"
                         onClick={() => {
+                            if (categories.length >= CAPACITY_LIMIT) {
+                                setCapacityCleanupOpen(true);
+                                return;
+                            }
                             setFormError(null);
                             setFieldErrors([]);
                             setShowAdd(true);
@@ -949,6 +981,11 @@ export default function Categories() {
                         <h3>Category List</h3>
                         <p className="muted">All hardware categories with product counts and descriptions.</p>
                     </div>
+                    <CapacityMenuButton
+                        label="Categories"
+                        count={categories.length}
+                        onOpenCleanup={() => setCapacityCleanupOpen(true)}
+                    />
                     <div className="activity-options" ref={optionsRef}>
                         <button
                             type="button"
@@ -1832,6 +1869,25 @@ export default function Categories() {
                     onClose={() => setEditError(null)}
                 />
             )}
+
+            <CapacityThresholdDialog
+                level={capacityPrompt?.level}
+                label="Categories"
+                count={capacityPrompt?.count ?? categories.length}
+                onClose={() => setCapacityPrompt(null)}
+                onOpenCleanup={() => setCapacityCleanupOpen(true)}
+            />
+
+            <CapacityCleanupModal
+                open={capacityCleanupOpen}
+                module="categories"
+                label="Categories"
+                count={categories.length}
+                onClose={() => setCapacityCleanupOpen(false)}
+                onCleaned={async () => {
+                    await refresh();
+                }}
+            />
         </div>
     );
 }
