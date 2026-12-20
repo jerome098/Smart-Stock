@@ -141,19 +141,24 @@ class ActivityLogger
     {
         $name = $product?->name ?? $stockIn->product?->name ?? 'product';
         $unit = $stockIn->unit_of_measure ?: 'unit';
-        $description = "Received {$stockIn->quantity_received} {$unit} of {$name}";
+        $ref = $stockIn->reference_id ? " [{$stockIn->reference_id}]" : '';
+        $description = "Received {$stockIn->quantity_received} {$unit} of {$name}{$ref}";
 
         self::log($user, 'stock_received', $description, [
             'subject_type' => 'product',
             'subject_id' => $stockIn->product_id,
             'subject_name' => $name,
             'meta' => [
+                'reference_id' => $stockIn->reference_id,
                 'quantity' => (int) $stockIn->quantity_received,
                 'unit' => $unit,
                 'stock_before' => (int) $stockIn->stock_before,
                 'stock_after' => (int) $stockIn->stock_after,
                 'piece_delta' => (int) $stockIn->piece_delta,
                 'changes' => array_values(array_filter([
+                    $stockIn->reference_id
+                        ? ['field' => 'reference_id', 'text' => 'Ref '.$stockIn->reference_id]
+                        : null,
                     ['field' => 'stock', 'text' => 'Stock '.$stockIn->stock_before.' to '.$stockIn->stock_after],
                     ['field' => 'received', 'text' => 'Received '.(int) $stockIn->quantity_received.' '.$unit],
                     $stockIn->piece_delta
@@ -1035,6 +1040,37 @@ class ActivityLogger
             'meta' => [
                 'changes' => [
                     ['field' => 'reset', 'text' => 'Cleared operational inventory and sales records'],
+                ],
+            ],
+        ]);
+    }
+
+    public static function selectiveDataCleared(
+        User $actor,
+        array $areas,
+        array $affectedCounts,
+        string $outcome,
+        ?string $reason = null
+    ): void {
+        $areaList = implode(', ', $areas);
+        $total = array_sum(array_map('intval', $affectedCounts));
+        $action = $outcome === 'success' ? 'selective_data_cleared' : 'selective_data_clear_failed';
+        $description = $outcome === 'success'
+            ? "Selectively cleared {$total} record(s) across: {$areaList}"
+            : "Selective data clearing failed ({$areaList})" . ($reason ? ": {$reason}" : '');
+
+        self::log($actor, $action, $description, [
+            'subject_type' => 'system',
+            'subject_name' => 'Selective Data Clearing',
+            'meta' => [
+                'areas' => array_values($areas),
+                'affected_counts' => $affectedCounts,
+                'total_affected' => $total,
+                'outcome' => $outcome,
+                'reason' => $reason,
+                'changes' => [
+                    ['field' => 'areas', 'text' => 'Areas: ' . $areaList],
+                    ['field' => 'outcome', 'text' => 'Outcome: ' . ucfirst($outcome) . " ({$total} records)"],
                 ],
             ],
         ]);

@@ -577,4 +577,274 @@ class SystemResetController extends Controller
             'status' => $status,
         ]);
     }
+
+    /**
+     * Explicit allow-list of operational data areas eligible for SS-292/SS-299
+     * selective data clearing. Essential accounts, roles, system configuration,
+     * and audit history (`activity_logs`) are never in this allow-list.
+     */
+    private const SELECTIVE_CLEAR_AREAS = [
+        'sales' => [
+            'label' => 'Sales & Transactions',
+            'description' => 'POS sales receipts and line items.',
+            'tables' => ['sale_items', 'sales'],
+        ],
+        'stock_ins' => [
+            'label' => 'Stock-In & Defective POs',
+            'description' => 'Receiving logs and defective purchase order records.',
+            'tables' => ['defective_purchase_orders', 'stock_ins'],
+        ],
+        'stock_adjustments' => [
+            'label' => 'Stock Adjustments',
+            'description' => 'Manual stock adjustment history.',
+            'tables' => ['stock_adjustments'],
+        ],
+        'order_suggestions' => [
+            'label' => 'Order Suggestions',
+            'description' => 'AI/forecasted restock order suggestions.',
+            'tables' => ['order_suggestions'],
+        ],
+        'alerts' => [
+            'label' => 'Low-Stock Alerts',
+            'description' => 'Inventory threshold alert notifications.',
+            'tables' => ['alerts'],
+        ],
+        'products' => [
+            'label' => 'Products & Inventory',
+            'description' => 'Product catalog and stock records.',
+            'tables' => ['products'],
+        ],
+        'categories' => [
+            'label' => 'Hardware Categories',
+            'description' => 'Managed hardware categories.',
+            'tables' => ['categories'],
+        ],
+    ];
+
+    /**
+     * Return the explicit allow-list of operational data areas for selective clearing.
+     */
+    public function selectiveClearAreas(): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user || ! $user->isAdmin()) {
+            return response()->json(['message' => 'Admin access required.'], 403);
+        }
+
+        $areas = [];
+        foreach (self::SELECTIVE_CLEAR_AREAS as $key => $meta) {
+            $areas[] = [
+                'key' => $key,
+                'label' => $meta['label'],
+                'description' => $meta['description'],
+            ];
+        }
+
+        return response()->json(['areas' => $areas]);
+    }
+
+    /**
+     * Preview selected operational data areas, estimated record counts, and
+     * dependency warnings before execution.
+     */
+    public function previewSelectiveClear(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user || ! $user->isAdmin()) {
+            return response()->json(['message' => 'Admin access required.'], 403);
+        }
+
+        $validated = $this->validateSelectiveAreas($request);
+        $selected = array_values(array_unique($validated['areas']));
+        $analysis = $this->analyzeSelectiveClear($selected, (int) $user->id);
+
+        return response()->json($analysis);
+    }
+
+    /**
+     * Execute Admin-only selective data clearing with multi-step safeguards,
+     * server-side dependency validation, transaction/rollback, and audit logging.
+     */
+    public function executeSelectiveClear(Request $request): JsonResponse
+    {
+        $user = Auth::user();
+        if (! $user || ! $user->isAdmin()) {
+            return response()->json(['message' => 'Admin access required.'], 403);
+        }
+
+        $validated = $request->validate([
+            'areas' => ['required', 'array', 'min:1'],
+            'areas.*' => ['required', 'string', Rule::in(array_keys(self::SELECTIVE_CLEAR_AREAS))],
+            'review_acknowledged' => ['required', 'accepted'],
+            'final_confirmed' => ['required', 'accepted'],
+            'password' => ['required', 'string'],
+        ], [
+            'areas.required' => 'Select at least one operational data area to clear.',
+            'areas.min' => 'Select at least one operational data area to clear.',
+            'areas.*.in' => 'One or more selected data areas are not supported.',
+            'review_acknowledged.accepted' => 'You must acknowledge the review and dependency warnings before proceeding.',
+            'final_confirmed.accepted' => 'Final confirmation is required to clear the selected data.',
+        ]);
+
+        $selected = array_values(array_unique($validated['areas']));
+
+        if (! Hash::check($validated['password'], $user->password)) {
+            ActivityLogger::safe(fn () => ActivityLogger::selectiveDataCleared(
+                $user,
+                $selected,
+                [],
+                'failed',
+                'Invalid Admin password'
+            ));
+
+            return response()->json([
+                'message' => 'The password you entered is incorrect.',
+                'errors' => ['password' => ['The password you entered is incorrect.']],
+            ], 422);
+        }
+
+        $analysis = $this->analyzeSelectiveClear($selected, (int) $user->id);
+        if (! $analysis['can_proceed']) {
+            $reason = $analysis['dependency_warnings'][0] ?? 'Unsafe data dependency detected.';
+            ActivityLogger::safe(fn () => ActivityLogger::selectiveDataCleared(
+                $user,
+                $selected,
+                [],
+                'failed',
+                $reason
+            ));
+
+            return response()->json([
+                'message' => $reason,
+                'dependency_warnings' => $analysis['dependency_warnings'],
+            ], 422);
+        }
+
+        $affectedCounts = [];
+
+        try {
+            DB::transaction(function () use ($selected, $user, &$affectedCounts) {
+                $orderedKeys = [
+                    'sales',
+                    'stock_ins',
+                    'stock_adjustments',
+                    'order_suggestions',
+                    'alerts',
+                    'products',
+                    'categories',
+                ];
+
+                foreach ($orderedKeys as $key) {
+                    if (! in_array($key, $selected, true)) {
+                        continue;
+                    }
+
+                    $count = 0;
+                    foreach (self::SELECTIVE_CLEAR_AREAS[$key]['tables'] as $table) {
+                        if (Schema::hasTable($table)) {
+                            $count += DB::table($table)->delete();
+                        }
+                    }
+                    $affectedCounts[$key] = $count;
+                }
+            });
+        } catch (\Throwable $e) {
+            report($e);
+            ActivityLogger::safe(fn () => ActivityLogger::selectiveDataCleared(
+                $user,
+                $selected,
+                [],
+                'failed',
+                'Database transaction rolled back'
+            ));
+
+            return response()->json([
+                'message' => 'Selective data clearing failed and was rolled back. No data was modified.',
+            ], 500);
+        }
+
+        ActivityLogger::safe(fn () => ActivityLogger::selectiveDataCleared(
+            $user,
+            $selected,
+            $affectedCounts,
+            'success'
+        ));
+
+        return response()->json([
+            'message' => 'Selected operational data cleared successfully.',
+            'areas' => $selected,
+            'affected_counts' => $affectedCounts,
+            'total_affected' => array_sum($affectedCounts),
+        ]);
+    }
+
+    private function validateSelectiveAreas(Request $request): array
+    {
+        return $request->validate([
+            'areas' => ['required', 'array', 'min:1'],
+            'areas.*' => ['required', 'string', Rule::in(array_keys(self::SELECTIVE_CLEAR_AREAS))],
+        ], [
+            'areas.required' => 'Select at least one operational data area.',
+            'areas.min' => 'Select at least one operational data area.',
+            'areas.*.in' => 'One or more selected data areas are not supported.',
+        ]);
+    }
+
+    private function analyzeSelectiveClear(array $selected, int $currentUserId): array
+    {
+        $areaRows = [];
+        $totalCount = 0;
+
+        foreach ($selected as $key) {
+            $meta = self::SELECTIVE_CLEAR_AREAS[$key];
+            $count = 0;
+
+            foreach ($meta['tables'] as $table) {
+                if (Schema::hasTable($table)) {
+                    $count += (int) DB::table($table)->count();
+                }
+            }
+
+            $totalCount += $count;
+            $areaRows[] = [
+                'key' => $key,
+                'label' => $meta['label'],
+                'description' => $meta['description'],
+                'estimated_count' => $count,
+            ];
+        }
+
+        $warnings = [];
+        $has = fn (string $k) => in_array($k, $selected, true);
+
+        if ($has('products')) {
+            if (! $has('sales') && Schema::hasTable('sale_items') && DB::table('sale_items')->exists()) {
+                $warnings[] = 'Products cannot be cleared while Sales & Transactions still reference them. Also select "Sales & Transactions".';
+            }
+            if (! $has('stock_ins') && Schema::hasTable('stock_ins') && DB::table('stock_ins')->exists()) {
+                $warnings[] = 'Products cannot be cleared while Stock-In records still reference them. Also select "Stock-In & Defective POs".';
+            }
+            if (! $has('stock_adjustments') && Schema::hasTable('stock_adjustments') && DB::table('stock_adjustments')->exists()) {
+                $warnings[] = 'Products cannot be cleared while Stock Adjustments still reference them. Also select "Stock Adjustments".';
+            }
+            if (! $has('order_suggestions') && Schema::hasTable('order_suggestions') && DB::table('order_suggestions')->exists()) {
+                $warnings[] = 'Products cannot be cleared while Order Suggestions still reference them. Also select "Order Suggestions".';
+            }
+            if (! $has('alerts') && Schema::hasTable('alerts') && DB::table('alerts')->exists()) {
+                $warnings[] = 'Products cannot be cleared while Low-Stock Alerts still reference them. Also select "Low-Stock Alerts".';
+            }
+        }
+
+        if ($has('categories') && ! $has('products') && Schema::hasTable('products') && DB::table('products')->exists()) {
+            $warnings[] = 'Hardware Categories cannot be cleared while Products still exist. Also select "Products & Inventory".';
+        }
+
+        return [
+            'areas' => $areaRows,
+            'total_estimated_count' => $totalCount,
+            'dependency_warnings' => $warnings,
+            'can_proceed' => count($warnings) === 0,
+        ];
+    }
+
 }

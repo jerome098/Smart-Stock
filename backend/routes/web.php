@@ -248,6 +248,17 @@ Route::middleware(['auth:sanctum', EnsureTokenCanAccess::class, EnsureAccountSet
         ->name('system.capacityPrune')
         ->middleware(EnsureUserIsAdmin::class);
 
+    // SS-292 / SS-299: Admin-only selective data clearing with multi-step safeguards.
+    Route::get('/api/system/selective-clear/areas', [SystemResetController::class, 'selectiveClearAreas'])
+        ->name('system.selectiveClear.areas')
+        ->middleware(EnsureUserIsAdmin::class);
+    Route::post('/api/system/selective-clear/preview', [SystemResetController::class, 'previewSelectiveClear'])
+        ->name('system.selectiveClear.preview')
+        ->middleware(EnsureUserIsAdmin::class);
+    Route::post('/api/system/selective-clear', [SystemResetController::class, 'executeSelectiveClear'])
+        ->name('system.selectiveClear.execute')
+        ->middleware(EnsureUserIsAdmin::class);
+
     // User management API (Admin only) — BRD (Account Management)
     Route::get('/api/users', [UserController::class, 'list'])->name('users.index')->middleware(EnsureUserIsAdmin::class);
     Route::post('/api/users', [UserController::class, 'store'])->name('users.store')->middleware(EnsureUserIsAdmin::class);
