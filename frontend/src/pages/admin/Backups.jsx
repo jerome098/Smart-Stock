@@ -62,12 +62,33 @@ function stripJsonExt(name) {
     return String(name ?? '').replace(/\.json\b/gi, '');
 }
 
+const BACKUP_CODE_CHARS = 'abcdefghjkmnpqrstuvwxyz23456789';
+
+function stableFiveCharCode(seed) {
+    let hash = 2166136261;
+    const str = String(seed || '');
+    for (let i = 0; i < str.length; i += 1) {
+        hash ^= str.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+    }
+    let out = '';
+    let n = hash >>> 0;
+    for (let i = 0; i < 5; i += 1) {
+        out += BACKUP_CODE_CHARS[n % BACKUP_CODE_CHARS.length];
+        n = Math.floor(n / BACKUP_CODE_CHARS.length) || ((hash >>> (i + 3)) + i * 7);
+    }
+    return out;
+}
+
 function formatBackupDisplayName(name) {
-    const clean = stripJsonExt(name);
-    const match = clean.match(/^smart-stock-backup-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/);
-    if (!match) return `${clean}.xlsx`;
-    const [, y, m, d] = match;
-    return `smart-stock-backup-${y}-${m}-${d}.xlsx`;
+    const clean = stripJsonExt(name).replace(/\.xlsx$/i, '');
+    const match = clean.match(/^smart-stock-backup-(?:(stock-inventory|products|categories|suppliers|transactions|order-suggestions|users|audit-logs)-)?(\d{4})(\d{2})(\d{2})-(\d{6})(?:-([A-Z0-9]{5}))?$/i);
+    if (!match) return clean;
+    const [, mod, y, m, d, , existingCode] = match;
+    const code = (existingCode || stableFiveCharCode(clean)).toLowerCase();
+    return mod
+        ? `smart-stock-backup-${mod.toLowerCase()}-${y}-${m}-${d}-${code}`
+        : `smart-stock-backup-${y}-${m}-${d}-${code}`;
 }
 
 function downloadDumpAsExcel(dump, baseName) {
@@ -87,10 +108,7 @@ function downloadDumpAsExcel(dump, baseName) {
         });
     }
 
-    const match = stripJsonExt(baseName || '').match(/^smart-stock-backup-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/);
-    const fileName = match
-        ? `smart-stock-backup-${match[1]}-${match[2]}-${match[3]}-${match[4]}${match[5]}.xlsx`
-        : `${stripJsonExt(baseName || 'smart-stock-backup')}.xlsx`;
+    const fileName = `${formatBackupDisplayName(baseName || 'smart-stock-backup')}.xlsx`;
     XLSX.writeFile(workbook, fileName);
 }
 
@@ -182,9 +200,10 @@ export default function Backups() {
     const [toast, setToast] = useState(null);
     const ACTIVITY_PER_PAGE = 3;
 
-    // Unified Backup modal (Automatic Backup + Manual Backup tabs).
+    // Unified Backup modal (Step 1: 2 clickable stat cards -> Step 2: selected form + Back button).
     const [backupModalOpen, setBackupModalOpen] = useState(false);
-    const [backupTab, setBackupTab] = useState('automatic');
+    const [backupModeView, setBackupModeView] = useState(null); // null | 'automatic' | 'manual'
+    const [backupModule, setBackupModule] = useState('all');
     const [backupRange, setBackupRange] = useState('all');
     const [backupFrom, setBackupFrom] = useState('');
     const [backupTo, setBackupTo] = useState('');
@@ -196,6 +215,7 @@ export default function Backups() {
         frequency: 'daily',
         interval_days: 1,
         time: '05:00',
+        module: 'all',
     });
 
     function openBackupModal() {
@@ -205,8 +225,10 @@ export default function Backups() {
             frequency: cfg?.frequency ?? 'daily',
             interval_days: Number(cfg?.interval_days ?? 1) || 1,
             time: cfg?.time ?? '05:00',
+            module: cfg?.module ?? 'all',
         });
-        setBackupTab('automatic');
+        setBackupModeView(null);
+        setBackupModule('all');
         setBackupRange('all');
         setBackupFrom('');
         setBackupTo('');
@@ -230,7 +252,7 @@ export default function Backups() {
         setRunningBackup(true);
         setBackupModalError(null);
         try {
-            const payload = { range: backupRange };
+            const payload = { range: backupRange, module: backupModule };
             if (backupRange === 'custom') {
                 payload.from = backupFrom;
                 payload.to = backupTo;
@@ -258,6 +280,7 @@ export default function Backups() {
                     ? Math.max(1, Math.min(30, Number(scheduleDraft.interval_days) || 1))
                     : 1,
                 time: scheduleDraft.time || '05:00',
+                module: scheduleDraft.module || 'all',
             });
             window.dispatchEvent(new CustomEvent('smartstock:backup-schedule-updated'));
             setBackupModalOpen(false);
@@ -306,6 +329,30 @@ export default function Backups() {
         window.addEventListener('smartstock:backup-schedule-updated', onScheduleUpdated);
         return () => window.removeEventListener('smartstock:backup-schedule-updated', onScheduleUpdated);
     }, [refresh]);
+
+    // While Automatic Backup is enabled, poll every 20s so a scheduled Manila
+    // backup fires automatically as soon as the clock hits the configured time
+    // without requiring a manual page reload.
+    useEffect(() => {
+        if (!data?.schedule_config?.enabled) return undefined;
+        const id = window.setInterval(() => {
+            get('/api/backups')
+                .then((next) => {
+                    if (next && Array.isArray(next.backups)) {
+                        setData((prev) => {
+                            const prevTop = prev?.backups?.[0]?.name;
+                            const nextTop = next.backups?.[0]?.name;
+                            if (prev && (prev.count !== next.count || prevTop !== nextTop)) {
+                                refresh();
+                            }
+                            return next;
+                        });
+                    }
+                })
+                .catch(() => {});
+        }, 20000);
+        return () => window.clearInterval(id);
+    }, [data?.schedule_config?.enabled, refresh]);
 
     // Options dropdowns (kebabs) on the Backup Files and Recent Activity card
     // headers: close on outside click and Escape, same behaviour as the other
@@ -725,16 +772,25 @@ export default function Backups() {
                                             className="sort-header"
                                             onClick={() => toggleSort('name')}
                                         >
-                                            File
+                                            File Name
                                             <span className={`sort-indicator${sortBy === 'name' ? ' is-active' : ''}`} aria-hidden="true">
                                                 {sortBy === 'name' && sortDir === 'desc' ? '▼' : '▲'}
                                             </span>
                                         </th>
                                         <th
                                             className="sort-header"
+                                            onClick={() => toggleSort('backup_type')}
+                                        >
+                                            Backup Type
+                                            <span className={`sort-indicator${sortBy === 'backup_type' ? ' is-active' : ''}`} aria-hidden="true">
+                                                {sortBy === 'backup_type' && sortDir === 'desc' ? '▼' : '▲'}
+                                            </span>
+                                        </th>
+                                        <th
+                                            className="sort-header"
                                             onClick={() => toggleSort('type')}
                                         >
-                                            Type
+                                            File Type
                                             <span className={`sort-indicator${sortBy === 'type' ? ' is-active' : ''}`} aria-hidden="true">
                                                 {sortBy === 'type' && sortDir === 'desc' ? '▼' : '▲'}
                                             </span>
@@ -764,20 +820,25 @@ export default function Backups() {
                                     {pagedBackups.map((backup) => (
                                         <tr key={backup.name}>
                                             <td className="mono">{formatBackupDisplayName(backup.name)}</td>
-                                            <td>Excel (.xlsx)</td>
+                                            <td>
+                                                <span className="pill pill-neutral">
+                                                    {backup.backup_type || 'Full Backup'}
+                                                </span>
+                                            </td>
+                                            <td>Excel</td>
                                             <td className="text-right">{backup.size_human}</td>
                                             <td className="muted">{backup.modified || formatDate(backup.modified)}</td>
                                             <td className="text-right actions-cell">
                                                 <button
                                                     type="button"
-                                                    className="btn btn-ghost btn-sm"
+                                                    className="btn btn-primary btn-sm"
                                                     onClick={() => openDownloadConfirm(backup.name)}
                                                 >
                                                     Download
                                                 </button>
                                                 <button
                                                     type="button"
-                                                    className="btn btn-ghost btn-sm btn-danger-text"
+                                                    className="btn btn-danger btn-sm"
                                                     disabled={deleting === backup.name}
                                                     onClick={() => openDeleteConfirm(backup.name)}
                                                 >
@@ -989,95 +1050,66 @@ export default function Backups() {
                         }
                     }}
                 >
-                    <form
-                        className="form"
-                        onSubmit={backupTab === 'manual' ? handleRunManualBackup : handleSaveSchedule}
-                    >
-                        <div className="field">
-                            <span className="field-label label-with-tip">
-                                Backup mode
-                                <InfoTip text="Choose Automatic Backup to schedule recurring backups, or Manual Backup to create a database snapshot right now." />
-                            </span>
-                            <div className="payment-mode-tabs" role="tablist" aria-label="Backup mode">
+                    {backupModeView === null ? (
+                        <div className="backup-cards-wrap">
+                            <div className="backup-mode-cards">
                                 <button
                                     type="button"
-                                    role="tab"
-                                    aria-selected={backupTab === 'automatic'}
-                                    className={`payment-mode-tab${backupTab === 'automatic' ? ' is-active' : ''}`}
-                                    disabled={runningBackup || savingSchedule}
+                                    className="backup-choice-card"
                                     onClick={() => {
-                                        setBackupTab('automatic');
                                         setBackupModalError(null);
+                                        setBackupModeView('automatic');
                                     }}
                                 >
-                                    Automatic Backup
+                                    <span className="backup-stat-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                            <circle cx="12" cy="12" r="9" />
+                                            <polyline points="12 7 12 12 15 15" />
+                                        </svg>
+                                    </span>
+                                    <strong className="backup-stat-title">Automatic Backup</strong>
+                                    <span className="backup-stat-desc">
+                                        Schedule recurring full database backups.
+                                    </span>
+                                    <span className="pill pill-neutral">Auto</span>
                                 </button>
+
                                 <button
                                     type="button"
-                                    role="tab"
-                                    aria-selected={backupTab === 'manual'}
-                                    className={`payment-mode-tab${backupTab === 'manual' ? ' is-active' : ''}`}
-                                    disabled={runningBackup || savingSchedule}
+                                    className="backup-choice-card"
                                     onClick={() => {
-                                        setBackupTab('manual');
                                         setBackupModalError(null);
+                                        setBackupModeView('manual');
                                     }}
                                 >
-                                    Manual Backup
+                                    <span className="backup-stat-icon" aria-hidden="true">
+                                        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                            <ellipse cx="12" cy="5" rx="9" ry="3" />
+                                            <path d="M3 5v14c0 1.66 4.03 3 9 3s9-1.34 9-3V5" />
+                                            <path d="M3 12c0 1.66 4.03 3 9 3s9-1.34 9-3" />
+                                        </svg>
+                                    </span>
+                                    <strong className="backup-stat-title">Manual Backup</strong>
+                                    <span className="backup-stat-desc">
+                                        Create an instant full or module backup.
+                                    </span>
+                                    <span className="pill pill-neutral">Manual</span>
+                                </button>
+                            </div>
+
+                            <div className="modal-actions modal-actions-center">
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost"
+                                    onClick={() => setBackupModalOpen(false)}
+                                >
+                                    Cancel
                                 </button>
                             </div>
                         </div>
-
-                        {backupTab === 'manual' ? (
-                            <>
-                                <label className="field">
-                                    <span className="field-label label-with-tip">
-                                        Data range <span className="text-danger">*</span>
-                                        <InfoTip text="Select which date range of records to include in this manual backup." />
-                                    </span>
-                                    <select
-                                        value={backupRange}
-                                        disabled={runningBackup}
-                                        onChange={(e) => {
-                                            setBackupRange(e.target.value);
-                                            setBackupModalError(null);
-                                        }}
-                                    >
-                                        <option value="all">All data</option>
-                                        <option value="1d">Last 1 day</option>
-                                        <option value="1w">Last 1 week</option>
-                                        <option value="1m">Last 1 month</option>
-                                        <option value="custom">Custom date range</option>
-                                    </select>
-                                </label>
-
-                                {backupRange === 'custom' && (
-                                    <>
-                                        <label className="field">
-                                            <span className="field-label">From date <span className="text-danger">*</span></span>
-                                            <input
-                                                type="date"
-                                                value={backupFrom}
-                                                disabled={runningBackup}
-                                                onChange={(e) => setBackupFrom(e.target.value)}
-                                                required
-                                            />
-                                        </label>
-                                        <label className="field">
-                                            <span className="field-label">To date <span className="text-danger">*</span></span>
-                                            <input
-                                                type="date"
-                                                value={backupTo}
-                                                disabled={runningBackup}
-                                                onChange={(e) => setBackupTo(e.target.value)}
-                                                required
-                                            />
-                                        </label>
-                                    </>
-                                )}
-                            </>
-                        ) : (
-                            <>
+                    ) : backupModeView === 'automatic' ? (
+                        <form className="form backup-step-form" onSubmit={handleSaveSchedule}>
+                            <div className="backup-step-fields">
                                 <div className="dev-switch-row">
                                     <div>
                                         <strong className="label-with-tip">
@@ -1101,81 +1133,210 @@ export default function Backups() {
                                     />
                                 </div>
 
-                                <label className="field">
-                                    <span className="field-label label-with-tip">
-                                        Frequency <span className="text-danger">*</span>
-                                        <InfoTip text="Choose how often the system automatically runs a backup." />
-                                    </span>
-                                    <select
-                                        value={scheduleDraft.frequency}
-                                        disabled={savingSchedule}
-                                        onChange={(e) => setScheduleDraft((cur) => ({ ...cur, frequency: e.target.value }))}
-                                    >
-                                        <option value="daily">Daily</option>
-                                        <option value="every_3_days">Every 3 days</option>
-                                        <option value="weekly">Weekly</option>
-                                        <option value="custom_days">Custom days</option>
-                                    </select>
-                                </label>
-
-                                {scheduleDraft.frequency === 'custom_days' && (
+                                <div className="backup-field-row">
                                     <label className="field">
                                         <span className="field-label label-with-tip">
-                                            Every (days) <span className="text-danger">*</span>
-                                            <InfoTip text="Number of days between automatic backups (1 to 30)." />
+                                            Frequency <span className="text-danger">*</span>
+                                            <InfoTip text="Choose how often the system automatically runs a backup." />
+                                        </span>
+                                        <select
+                                            value={scheduleDraft.frequency}
+                                            disabled={savingSchedule}
+                                            onChange={(e) => setScheduleDraft((cur) => ({ ...cur, frequency: e.target.value }))}
+                                        >
+                                            <option value="daily">Daily</option>
+                                            <option value="every_3_days">Every 3 days</option>
+                                            <option value="weekly">Weekly</option>
+                                            <option value="custom_days">Custom days</option>
+                                        </select>
+                                    </label>
+
+                                    <label className="field">
+                                        <span className="field-label label-with-tip">
+                                            Backup time (Manila) <span className="text-danger">*</span>
+                                            <InfoTip text="Time of day (Asia/Manila) when the automatic backup runs." />
                                         </span>
                                         <input
-                                            type="number"
-                                            min={1}
-                                            max={30}
-                                            value={scheduleDraft.interval_days}
+                                            type="time"
+                                            value={scheduleDraft.time}
                                             disabled={savingSchedule}
-                                            onChange={(e) => setScheduleDraft((cur) => ({ ...cur, interval_days: e.target.value }))}
+                                            onChange={(e) => setScheduleDraft((cur) => ({ ...cur, time: e.target.value }))}
                                             required
                                         />
                                     </label>
+                                </div>
+
+                                <div className="backup-field-row">
+                                    <label className="field">
+                                        <span className="field-label label-with-tip">
+                                            Backup type <span className="text-danger">*</span>
+                                            <InfoTip text="Choose Full Backup for all tables, or select a specific module to back up automatically." />
+                                        </span>
+                                        <select
+                                            value={scheduleDraft.module}
+                                            disabled={savingSchedule}
+                                            onChange={(e) => setScheduleDraft((cur) => ({ ...cur, module: e.target.value }))}
+                                        >
+                                            <option value="all">Full Backup</option>
+                                            <option value="stock-inventory">Receive Stock</option>
+                                            <option value="products">Products</option>
+                                            <option value="categories">Categories</option>
+                                            <option value="suppliers">Suppliers</option>
+                                            <option value="transactions">Transactions</option>
+                                            <option value="order-suggestions">Order Suggestions</option>
+                                            <option value="users">Users</option>
+                                            <option value="audit-logs">Audit Logs</option>
+                                        </select>
+                                    </label>
+
+                                    {scheduleDraft.frequency === 'custom_days' && (
+                                        <label className="field">
+                                            <span className="field-label label-with-tip">
+                                                Every (days) <span className="text-danger">*</span>
+                                                <InfoTip text="Number of days between automatic backups (1 to 30)." />
+                                            </span>
+                                            <input
+                                                type="number"
+                                                min={1}
+                                                max={30}
+                                                value={scheduleDraft.interval_days}
+                                                disabled={savingSchedule}
+                                                onChange={(e) => setScheduleDraft((cur) => ({ ...cur, interval_days: e.target.value }))}
+                                                required
+                                            />
+                                        </label>
+                                    )}
+                                </div>
+
+                                {backupModalError && (
+                                    <p className="text-danger" style={{ fontSize: '13px', margin: 0 }}>{backupModalError}</p>
+                                )}
+                            </div>
+
+                            <div className="modal-actions modal-actions-center">
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost"
+                                    disabled={savingSchedule}
+                                    onClick={() => {
+                                        setBackupModalError(null);
+                                        setBackupModeView(null);
+                                    }}
+                                >
+                                    Back
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="btn btn-primary"
+                                    disabled={savingSchedule}
+                                >
+                                    {savingSchedule ? 'Saving…' : 'Save Schedule'}
+                                </button>
+                            </div>
+                        </form>
+                    ) : (
+                        <form className="form backup-step-form" onSubmit={handleRunManualBackup}>
+                            <div className="backup-step-fields">
+                                <div className="backup-field-row">
+                                    <label className="field">
+                                        <span className="field-label label-with-tip">
+                                            Backup type <span className="text-danger">*</span>
+                                            <InfoTip text="Choose Full Backup for all tables, or select a specific module to back up." />
+                                        </span>
+                                        <select
+                                            value={backupModule}
+                                            disabled={runningBackup}
+                                            onChange={(e) => {
+                                                setBackupModule(e.target.value);
+                                                setBackupModalError(null);
+                                            }}
+                                        >
+                                            <option value="all">Full Backup</option>
+                                            <option value="stock-inventory">Receive Stock</option>
+                                            <option value="products">Products</option>
+                                            <option value="categories">Categories</option>
+                                            <option value="suppliers">Suppliers</option>
+                                            <option value="transactions">Transactions</option>
+                                            <option value="order-suggestions">Order Suggestions</option>
+                                            <option value="users">Users</option>
+                                            <option value="audit-logs">Audit Logs</option>
+                                        </select>
+                                    </label>
+
+                                    <label className="field">
+                                        <span className="field-label label-with-tip">
+                                            Data range <span className="text-danger">*</span>
+                                            <InfoTip text="Select which date range of records to include in this manual backup." />
+                                        </span>
+                                        <select
+                                            value={backupRange}
+                                            disabled={runningBackup}
+                                            onChange={(e) => {
+                                                setBackupRange(e.target.value);
+                                                setBackupModalError(null);
+                                            }}
+                                        >
+                                            <option value="all">All data</option>
+                                            <option value="1d">Last 1 day</option>
+                                            <option value="1w">Last 1 week</option>
+                                            <option value="1m">Last 1 month</option>
+                                            <option value="custom">Custom date range</option>
+                                        </select>
+                                    </label>
+                                </div>
+
+                                {backupRange === 'custom' && (
+                                    <div className="backup-custom-dates">
+                                        <label className="field">
+                                            <span className="field-label">From date <span className="text-danger">*</span></span>
+                                            <input
+                                                type="date"
+                                                value={backupFrom}
+                                                disabled={runningBackup}
+                                                onChange={(e) => setBackupFrom(e.target.value)}
+                                                required
+                                            />
+                                        </label>
+                                        <label className="field">
+                                            <span className="field-label">To date <span className="text-danger">*</span></span>
+                                            <input
+                                                type="date"
+                                                value={backupTo}
+                                                disabled={runningBackup}
+                                                onChange={(e) => setBackupTo(e.target.value)}
+                                                required
+                                            />
+                                        </label>
+                                    </div>
                                 )}
 
-                                <label className="field">
-                                    <span className="field-label label-with-tip">
-                                        Backup time (Manila) <span className="text-danger">*</span>
-                                        <InfoTip text="Time of day (Asia/Manila) when the automatic backup runs." />
-                                    </span>
-                                    <input
-                                        type="time"
-                                        value={scheduleDraft.time}
-                                        disabled={savingSchedule}
-                                        onChange={(e) => setScheduleDraft((cur) => ({ ...cur, time: e.target.value }))}
-                                        required
-                                    />
-                                </label>
-                            </>
-                        )}
+                                {backupModalError && (
+                                    <p className="text-danger" style={{ fontSize: '13px', margin: 0 }}>{backupModalError}</p>
+                                )}
+                            </div>
 
-                        {backupModalError && (
-                            <p className="text-danger" style={{ fontSize: '13px', margin: 0 }}>{backupModalError}</p>
-                        )}
-
-                        <div className="modal-actions modal-actions-center">
-                            <button
-                                type="button"
-                                className="btn btn-ghost"
-                                disabled={runningBackup || savingSchedule}
-                                onClick={() => setBackupModalOpen(false)}
-                            >
-                                Cancel
-                            </button>
-                            <button
-                                type="submit"
-                                className="btn btn-primary"
-                                disabled={runningBackup || savingSchedule}
-                            >
-                                {backupTab === 'manual'
-                                    ? (runningBackup ? 'Running…' : 'Run Backup Now')
-                                    : (savingSchedule ? 'Saving…' : 'Save Schedule')}
-                            </button>
-                        </div>
-                    </form>
+                            <div className="modal-actions modal-actions-center">
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost"
+                                    disabled={runningBackup}
+                                    onClick={() => {
+                                        setBackupModalError(null);
+                                        setBackupModeView(null);
+                                    }}
+                                >
+                                    Back
+                                </button>
+                                <button
+                                    type="submit"
+                                    className="btn btn-primary"
+                                    disabled={runningBackup}
+                                >
+                                    {runningBackup ? 'Running…' : 'Run Backup Now'}
+                                </button>
+                            </div>
+                        </form>
+                    )}
                 </Modal>
             )}
 
@@ -1282,8 +1443,8 @@ export default function Backups() {
                 <ConfirmDialog
                     tone="info"
                     title="Download backup as Excel?"
-                    description={`This saves "${stripJsonExt(downloadConfirm)}.xlsx" to your device. The backup stays on the server.`}
-                    confirmLabel="Download Excel"
+                    description={`Download "${formatBackupDisplayName(downloadConfirm)}.xlsx" to your device?`}
+                    confirmLabel="Download"
                     loadingLabel="Downloading…"
                     loading={downloading != null}
                     error={downloadError}

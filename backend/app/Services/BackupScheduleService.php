@@ -24,6 +24,7 @@ class BackupScheduleService
             'frequency' => 'daily',
             'interval_days' => 1,
             'time' => '05:00',
+            'module' => 'all',
             'format' => 'xlsx',
             'last_run_at' => null,
         ];
@@ -50,6 +51,18 @@ class BackupScheduleService
     {
         $current = self::get();
         $next = self::normalize(array_merge($current, $input));
+
+        // If the user explicitly changed the scheduled time or turned automatic
+        // backup back on, clear last_run_at so the newly chosen time can fire
+        // today instead of being skipped because an earlier schedule already ran.
+        if (! array_key_exists('last_run_at', $input)) {
+            $timeChanged = ($next['time'] ?? null) !== ($current['time'] ?? null);
+            $moduleChanged = ($next['module'] ?? 'all') !== ($current['module'] ?? 'all');
+            $reEnabled = ! empty($next['enabled']) && empty($current['enabled']);
+            if ($timeChanged || $moduleChanged || $reEnabled) {
+                $next['last_run_at'] = null;
+            }
+        }
 
         $dir = dirname(self::path());
         if (! is_dir($dir)) {
@@ -137,11 +150,17 @@ class BackupScheduleService
             $time = '05:00';
         }
 
+        $module = strtolower(trim((string) ($data['module'] ?? 'all')));
+        if (! in_array($module, ['all', 'stock-inventory', 'products', 'categories', 'suppliers', 'transactions', 'order-suggestions', 'users', 'audit-logs'], true)) {
+            $module = 'all';
+        }
+
         return [
             'enabled' => (bool) ($data['enabled'] ?? true),
             'frequency' => $frequency,
             'interval_days' => $intervalDays,
             'time' => $time,
+            'module' => $module,
             'format' => 'xlsx',
             'last_run_at' => $data['last_run_at'] ?: null,
         ];

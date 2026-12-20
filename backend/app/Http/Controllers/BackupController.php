@@ -40,8 +40,37 @@ class BackupController extends Controller
 
     protected function isValidName(string $name): bool
     {
-        // Only allow files this feature creates: smart-stock-backup-YYYYMMDD-HHMMSS.json
-        return (bool) preg_match('/^smart-stock-backup-\d{8}-\d{6}\.json$/', $name);
+        // Only allow files this feature creates:
+        // smart-stock-backup[-<module>]-YYYYMMDD-HHMMSS[-XXXXX].json
+        return (bool) preg_match('/^smart-stock-backup-(?:(stock-inventory|products|categories|suppliers|transactions|order-suggestions|users|audit-logs)-)?\d{8}-\d{6}(?:-[a-zA-Z0-9]{5})?\.json$/', $name);
+    }
+
+    protected function detectBackupType(string $name): string
+    {
+        if (preg_match('/^smart-stock-backup-(stock-inventory|products|categories|suppliers|transactions|order-suggestions|users|audit-logs)-\d{8}-\d{6}(?:-[a-zA-Z0-9]{5})?\.json$/', $name, $m)) {
+            return match ($m[1]) {
+                'stock-inventory' => 'Receive Stock',
+                'products' => 'Products',
+                'categories' => 'Categories',
+                'suppliers' => 'Suppliers',
+                'transactions' => 'Transactions',
+                'order-suggestions' => 'Order Suggestions',
+                'users' => 'Users',
+                'audit-logs' => 'Audit Logs',
+                default => 'Full Backup',
+            };
+        }
+
+        return 'Full Backup';
+    }
+
+    protected function extractTimestamp(string $name): string
+    {
+        if (preg_match('/(\d{8}-\d{6})(?:-[a-zA-Z0-9]{5})?\.json$/', $name, $m)) {
+            return $m[1];
+        }
+
+        return '00000000-000000';
     }
 
     /**
@@ -58,11 +87,12 @@ class BackupController extends Controller
         // Catch-up automatic backup if the scheduled time (default 5:00 AM Manila)
         // has passed and today's backup has not run yet.
         if (BackupScheduleService::isDue(null, false) && Cache::add('backup_auto_catchup', true, now()->addSeconds(30))) {
-            $exit = Artisan::call('backup:run', ['--keep' => 7]);
+            $schedModule = BackupScheduleService::get()['module'] ?? 'all';
+            $exit = Artisan::call('backup:run', ['--keep' => 7, '--module' => $schedModule]);
             if ($exit === 0) {
                 BackupScheduleService::markRan();
                 $output = trim(Artisan::output());
-                preg_match('/(smart-stock-backup-\d{8}-\d{6}\.json)/', $output, $matches);
+                preg_match('/(smart-stock-backup-(?:(?:stock-inventory|products|categories|suppliers|transactions|order-suggestions|users|audit-logs)-)?\d{8}-\d{6}(?:-[a-zA-Z0-9]{5})?\.json)/', $output, $matches);
                 $autoFile = $matches[1] ?? null;
                 ActivityLogger::safe(fn () => ActivityLogger::backupCreated($user, $autoFile, 7));
             }
@@ -74,10 +104,11 @@ class BackupController extends Controller
             foreach (DB::table('backups')->get() as $row) {
                 $items[$row->filename] = [
                     'name' => $row->filename,
+                    'backup_type' => $this->detectBackupType($row->filename),
                     'size_bytes' => (int) $row->size_bytes,
                     'size_human' => $this->humanSize((int) $row->size_bytes),
                     'modified' => date('M d, Y g:i A', (int) strtotime((string) $row->created_at)),
-                    'type' => 'Database dump',
+                    'type' => 'Excel',
                 ];
             }
         }
@@ -92,21 +123,23 @@ class BackupController extends Controller
 
             $items[$name] = [
                 'name' => $name,
+                'backup_type' => $this->detectBackupType($name),
                 'size_bytes' => (int) filesize($path),
                 'size_human' => $this->humanSize((int) filesize($path)),
                 'modified' => date('M d, Y g:i A', (int) filemtime($path)),
-                'type' => 'Database dump',
+                'type' => 'Excel',
             ];
         }
 
-        // Filenames are timestamps (Ymd-His), so reverse key sort = newest first.
-        krsort($items);
+        // Sort newest first by the embedded YYYYMMDD-HHMMSS timestamp.
+        $sorted = array_values($items);
+        usort($sorted, fn ($a, $b) => strcmp($this->extractTimestamp($b['name']), $this->extractTimestamp($a['name'])));
 
         $schedule = BackupScheduleService::get();
 
         return response()->json([
-            'count' => count($items),
-            'backups' => array_values($items),
+            'count' => count($sorted),
+            'backups' => $sorted,
             'schedule' => BackupScheduleService::describe($schedule),
             'schedule_config' => $schedule,
             'driver' => config('database.default') . ' / ' . config('database.connections.' . config('database.default') . '.driver'),
@@ -136,6 +169,7 @@ class BackupController extends Controller
             'frequency' => ['required', 'string', 'in:daily,every_3_days,weekly,custom_days'],
             'interval_days' => ['nullable', 'integer', 'min:1', 'max:30'],
             'time' => ['required', 'string', 'regex:/^(?:[01]\d|2[0-3]):[0-5]\d$/'],
+            'module' => ['nullable', 'string', 'in:all,stock-inventory,products,categories,suppliers,transactions,order-suggestions,users,audit-logs'],
         ]);
 
         $saved = BackupScheduleService::save([
@@ -143,6 +177,7 @@ class BackupController extends Controller
             'frequency' => $validated['frequency'],
             'interval_days' => $validated['interval_days'] ?? 1,
             'time' => $validated['time'],
+            'module' => $validated['module'] ?? 'all',
             'format' => 'xlsx',
         ]);
 
@@ -166,11 +201,12 @@ class BackupController extends Controller
         // Catch-up automatic backup if the scheduled time (default 5:00 AM Manila)
         // has passed and today's backup has not run yet.
         if (BackupScheduleService::isDue(null, false) && Cache::add('backup_auto_catchup', true, now()->addSeconds(30))) {
-            $exit = Artisan::call('backup:run', ['--keep' => 7]);
+            $schedModule = BackupScheduleService::get()['module'] ?? 'all';
+            $exit = Artisan::call('backup:run', ['--keep' => 7, '--module' => $schedModule]);
             if ($exit === 0) {
                 BackupScheduleService::markRan();
                 $output = trim(Artisan::output());
-                preg_match('/(smart-stock-backup-\d{8}-\d{6}\.json)/', $output, $matches);
+                preg_match('/(smart-stock-backup-(?:(?:stock-inventory|products|categories|suppliers|transactions|order-suggestions|users|audit-logs)-)?\d{8}-\d{6}(?:-[a-zA-Z0-9]{5})?\.json)/', $output, $matches);
                 $autoFile = $matches[1] ?? null;
                 ActivityLogger::safe(fn () => ActivityLogger::backupCreated($user, $autoFile, 7));
             }
@@ -181,6 +217,7 @@ class BackupController extends Controller
         $validated = $request->validate([
             'keep' => ['nullable', 'integer', 'min:1', 'max:30'],
             'range' => ['nullable', 'string', 'in:all,1d,1w,1m,custom'],
+            'module' => ['nullable', 'string', 'in:all,stock-inventory,products,categories,suppliers,transactions,order-suggestions,users,audit-logs'],
             'from' => ['nullable', 'date'],
             'to' => ['nullable', 'date', 'after_or_equal:from'],
         ]);
@@ -215,6 +252,7 @@ class BackupController extends Controller
         $params = [
             '--keep' => $keep,
             '--range' => $range,
+            '--module' => $validated['module'] ?? 'all',
         ];
         if ($from) {
             $params['--from'] = $from;
@@ -229,7 +267,7 @@ class BackupController extends Controller
         if ($exit === 0) {
             // The command prints "Backup created: <filename> (N tables)" — pull
             // the filename out so the feed row can name the exact dump.
-            preg_match('/(smart-stock-backup-\d{8}-\d{6}\.json)/', $output, $matches);
+            preg_match('/(smart-stock-backup-(?:(?:stock-inventory|products|categories|suppliers|transactions|order-suggestions|users|audit-logs)-)?\d{8}-\d{6}(?:-[a-zA-Z0-9]{5})?\.json)/', $output, $matches);
             $filename = $matches[1] ?? null;
 
             ActivityLogger::safe(fn () => ActivityLogger::backupCreated($user, $filename, $keep));
@@ -256,16 +294,26 @@ class BackupController extends Controller
         if (Schema::hasTable('backups')) {
             $row = DB::table('backups')->where('filename', $file)->first();
             if ($row) {
-                // Audit the download (Backups page feed) - best-effort, a
-                // logging failure must never block the file transfer.
-                if ($user) {
-                    ActivityLogger::safe(fn () => ActivityLogger::backupDownloaded($user, $file));
+                $rawContent = (string) $row->content;
+                if (str_starts_with($rawContent, 'gz:') && function_exists('gzdecode')) {
+                    $decoded = gzdecode(base64_decode(substr($rawContent, 3), true) ?: '');
+                    if ($decoded !== false) {
+                        $rawContent = $decoded;
+                    }
                 }
 
-                return response((string) $row->content, 200, [
-                    'Content-Type' => 'application/json',
-                    'Content-Disposition' => 'attachment; filename="' . $file . '"',
-                ]);
+                if ($rawContent !== '') {
+                    // Audit the download (Backups page feed) - best-effort, a
+                    // logging failure must never block the file transfer.
+                    if ($user) {
+                        ActivityLogger::safe(fn () => ActivityLogger::backupDownloaded($user, $file));
+                    }
+
+                    return response($rawContent, 200, [
+                        'Content-Type' => 'application/json',
+                        'Content-Disposition' => 'attachment; filename="' . $file . '"',
+                    ]);
+                }
             }
         }
 
@@ -331,11 +379,12 @@ class BackupController extends Controller
         // Catch-up automatic backup if the scheduled time (default 5:00 AM Manila)
         // has passed and today's backup has not run yet.
         if (BackupScheduleService::isDue(null, false) && Cache::add('backup_auto_catchup', true, now()->addSeconds(30))) {
-            $exit = Artisan::call('backup:run', ['--keep' => 7]);
+            $schedModule = BackupScheduleService::get()['module'] ?? 'all';
+            $exit = Artisan::call('backup:run', ['--keep' => 7, '--module' => $schedModule]);
             if ($exit === 0) {
                 BackupScheduleService::markRan();
                 $output = trim(Artisan::output());
-                preg_match('/(smart-stock-backup-\d{8}-\d{6}\.json)/', $output, $matches);
+                preg_match('/(smart-stock-backup-(?:(?:stock-inventory|products|categories|suppliers|transactions|order-suggestions|users|audit-logs)-)?\d{8}-\d{6}(?:-[a-zA-Z0-9]{5})?\.json)/', $output, $matches);
                 $autoFile = $matches[1] ?? null;
                 ActivityLogger::safe(fn () => ActivityLogger::backupCreated($user, $autoFile, 7));
             }
@@ -404,11 +453,12 @@ class BackupController extends Controller
         // Catch-up automatic backup if the scheduled time (default 5:00 AM Manila)
         // has passed and today's backup has not run yet.
         if (BackupScheduleService::isDue(null, false) && Cache::add('backup_auto_catchup', true, now()->addSeconds(30))) {
-            $exit = Artisan::call('backup:run', ['--keep' => 7]);
+            $schedModule = BackupScheduleService::get()['module'] ?? 'all';
+            $exit = Artisan::call('backup:run', ['--keep' => 7, '--module' => $schedModule]);
             if ($exit === 0) {
                 BackupScheduleService::markRan();
                 $output = trim(Artisan::output());
-                preg_match('/(smart-stock-backup-\d{8}-\d{6}\.json)/', $output, $matches);
+                preg_match('/(smart-stock-backup-(?:(?:stock-inventory|products|categories|suppliers|transactions|order-suggestions|users|audit-logs)-)?\d{8}-\d{6}(?:-[a-zA-Z0-9]{5})?\.json)/', $output, $matches);
                 $autoFile = $matches[1] ?? null;
                 ActivityLogger::safe(fn () => ActivityLogger::backupCreated($user, $autoFile, 7));
             }

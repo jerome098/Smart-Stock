@@ -24,6 +24,7 @@ class BackupDatabase extends Command
     protected $signature = 'backup:run
         {--keep=7 : How many newest backups to keep}
         {--range=all : Preset range label (all, 1d, 1w, 1m, custom)}
+        {--module=all : Backup scope (all, stock-inventory, products, categories, suppliers, transactions, order-suggestions, users, audit-logs)}
         {--from= : Start date (YYYY-MM-DD) for filtering timestamped records}
         {--to= : End date (YYYY-MM-DD) for filtering timestamped records}';
 
@@ -40,13 +41,37 @@ class BackupDatabase extends Command
         $connection = config('database.default');
         $driver = config("database.connections.{$connection}.driver", $connection);
 
-        // Supabase PostgreSQL only: portable JSON dump (no doctrine/dbal needed).
-        $filename = "smart-stock-backup-{$stamp}.json";
-        $tables = [
-            'users', 'products', 'suppliers', 'sales', 'sale_items',
-            'stock_ins', 'stock_adjustments', 'alerts',
-            'cache', 'jobs', 'migrations',
+        $module = strtolower(trim((string) ($this->option('module') ?: 'all')));
+        $moduleTables = [
+            'stock-inventory' => ['products', 'stock_ins', 'stock_adjustments'],
+            'products' => ['products'],
+            'categories' => ['categories'],
+            'suppliers' => ['suppliers'],
+            'transactions' => ['sales', 'sale_items'],
+            'order-suggestions' => ['order_suggestions'],
+            'users' => ['users'],
+            'audit-logs' => ['activity_logs'],
         ];
+        if (! isset($moduleTables[$module])) {
+            $module = 'all';
+        }
+
+        // Supabase PostgreSQL / MySQL: portable JSON dump (no doctrine/dbal needed).
+        $randChars = 'abcdefghjkmnpqrstuvwxyz23456789';
+        $code = '';
+        for ($i = 0; $i < 5; $i++) {
+            $code .= $randChars[random_int(0, strlen($randChars) - 1)];
+        }
+        $filename = $module === 'all'
+            ? "smart-stock-backup-{$stamp}-{$code}.json"
+            : "smart-stock-backup-{$module}-{$stamp}-{$code}.json";
+        $tables = $module === 'all'
+            ? [
+                'users', 'products', 'categories', 'suppliers', 'sales', 'sale_items',
+                'stock_ins', 'stock_adjustments', 'alerts', 'order_suggestions',
+                'activity_logs', 'cache', 'jobs', 'migrations',
+            ]
+            : $moduleTables[$module];
         $tables = array_values(array_filter($tables, fn ($t) => Schema::hasTable($t)));
 
         $range = (string) ($this->option('range') ?: 'all');
@@ -57,6 +82,7 @@ class BackupDatabase extends Command
             'app' => config('app.name'),
             'connection' => $connection,
             'driver' => $driver,
+            'module' => $module,
             'exported_at' => now()->toDateTimeString(),
             'range' => [
                 'preset' => $range,
@@ -78,23 +104,47 @@ class BackupDatabase extends Command
             $dump['tables'][$table] = $query->get()->toArray();
         }
 
-        $json = json_encode($dump, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE);
+        $json = json_encode($dump, JSON_UNESCAPED_UNICODE);
+        $sizeBytes = strlen($json);
 
-        // 1) Database copy — Render's filesystem is ephemeral, so a file alone
-        //    would vanish on the next deploy or restart.
-        $this->ensureBackupTable();
-        DB::table('backups')->updateOrInsert(
-            ['filename' => $filename],
-            [
-                'size_bytes' => strlen($json),
-                'content' => $json,
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]
-        );
-
-        // 2) File copy — keeps the old behaviour and is handy on local dev.
+        // 1) File copy first — keeps local dev copy intact even if DB packet limits apply.
         file_put_contents($dir . DIRECTORY_SEPARATOR . $filename, $json);
+
+        // 2) Database copy — Render's filesystem is ephemeral, so a file alone
+        //    would vanish on the next deploy or restart. On MySQL instances with
+        //    a small default max_allowed_packet (e.g. 1 MB on XAMPP), transparently
+        //    gzip-encode large payloads so backups never fail with SQLSTATE[08S01] 1153.
+        $this->ensureBackupTable();
+        $dbContent = $json;
+        if ($sizeBytes > 750_000 && function_exists('gzencode')) {
+            $compressed = gzencode($json, 6);
+            if ($compressed !== false) {
+                $dbContent = 'gz:' . base64_encode($compressed);
+            }
+        }
+
+        try {
+            DB::table('backups')->updateOrInsert(
+                ['filename' => $filename],
+                [
+                    'size_bytes' => $sizeBytes,
+                    'content' => $dbContent,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]
+            );
+        } catch (\Throwable $e) {
+            // Last-resort fallback: store empty content marker so disk copy serves download.
+            DB::table('backups')->updateOrInsert(
+                ['filename' => $filename],
+                [
+                    'size_bytes' => $sizeBytes,
+                    'content' => '',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]
+            );
+        }
 
         $this->info("Backup created: {$filename} (" . count($tables) . ' tables)');
 
@@ -128,7 +178,8 @@ class BackupDatabase extends Command
 
         if (Schema::hasTable('backups')) {
             $staleIds = DB::table('backups')
-                ->orderByDesc('filename')
+                ->orderByDesc('created_at')
+                ->orderByDesc('id')
                 ->pluck('id')
                 ->slice($keep)
                 ->all();
@@ -139,8 +190,8 @@ class BackupDatabase extends Command
         }
 
         $files = glob($dir . DIRECTORY_SEPARATOR . 'smart-stock-backup-*') ?: [];
-        // Newest last so we can slice off the tail to keep.
-        sort($files);
+        // Newest last (by filemtime) so we can slice off the tail to keep.
+        usort($files, fn ($a, $b) => (filemtime($a) ?: 0) <=> (filemtime($b) ?: 0));
         $excess = count($files) - $keep;
         for ($i = 0; $i < $excess; $i++) {
             @unlink($files[$i]);
