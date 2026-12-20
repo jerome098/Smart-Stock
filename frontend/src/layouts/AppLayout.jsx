@@ -5,7 +5,7 @@ import MessageDialog from '../components/MessageDialog.jsx';
 import ThemeToggle from '../components/ThemeToggle.jsx';
 import UserMenu from '../components/UserMenu.jsx';
 import { useAuth } from '../auth/AuthContext.jsx';
-import { homeFor } from '../lib/api.js';
+import { get, homeFor } from '../lib/api.js';
 import { clearNavBadge, readNavBadges, subscribeNavBadges } from '../lib/navBadges.js';
 
 /**
@@ -40,16 +40,16 @@ const ADMIN_NAV = [
         ],
     },
     {
+        label: 'Records',
+        items: [
+            { to: '/transactions', label: 'Transactions', icon: 'receipt' },
+        ],
+    },
+    {
         label: 'Catalog',
         items: [
             { to: '/categories', label: 'Categories', icon: 'tag' },
             { to: '/suppliers', label: 'Suppliers', icon: 'truck' },
-        ],
-    },
-    {
-        label: 'Records',
-        items: [
-            { to: '/transactions', label: 'Transactions', icon: 'receipt' },
         ],
     },
     {
@@ -188,6 +188,63 @@ export default function AppLayout() {
         }
     }, [current?.to]);
 
+    // Global Admin Auto-Delete watcher: works on EVERY dashboard page so when
+    // the scheduled Manila time arrives, auto-delete runs and reloads the page
+    // visibly instead of happening silently in the background.
+    useEffect(() => {
+        if (user?.role !== 'admin') return undefined;
+
+        let active = true;
+        let enabled = false;
+        let lastRunAt = null;
+        let reloading = false;
+
+        const syncRetention = (checkTrigger) => {
+            get('/api/activity/retention')
+                .then((res) => {
+                    if (!active || reloading || !res?.retention) return;
+                    const nextEnabled = Boolean(res.retention.enabled);
+                    const nextLastRun = res.retention.last_run_at || null;
+                    const ranNow = checkTrigger && (
+                        Number(res.auto_deleted || 0) > 0
+                        || (nextLastRun && nextLastRun !== lastRunAt)
+                    );
+                    enabled = nextEnabled;
+                    lastRunAt = nextLastRun;
+                    if (ranNow) {
+                        reloading = true;
+                        window.location.reload();
+                    }
+                })
+                .catch(() => {});
+        };
+
+        syncRetention(false);
+
+        const onUpdated = (e) => {
+            const next = e?.detail;
+            if (next) {
+                enabled = Boolean(next.enabled);
+                lastRunAt = next.last_run_at || null;
+            } else {
+                syncRetention(false);
+            }
+        };
+        window.addEventListener('smartstock:audit-retention-updated', onUpdated);
+
+        const id = window.setInterval(() => {
+            if (enabled && !reloading) {
+                syncRetention(true);
+            }
+        }, 10000);
+
+        return () => {
+            active = false;
+            window.clearInterval(id);
+            window.removeEventListener('smartstock:audit-retention-updated', onUpdated);
+        };
+    }, [user?.role]);
+
     return (
         <div className="app-shell">
             {menuOpen && <button type="button" className="sidebar-backdrop" aria-label="Close menu" onClick={() => setMenuOpen(false)} />}
@@ -254,23 +311,13 @@ export default function AppLayout() {
                                     >
                                         <Icon name={item.icon} />
                                         <span>{item.label}</span>
-                                        {badgeCount !== 0 && (() => {
-                                            const isNegative = badgeCount < 0;
-                                            const absCount = Math.abs(badgeCount);
-                                            const display = `${isNegative ? '-' : '+'}${absCount > 99 ? '99' : absCount}`;
-                                            const label = isNegative
-                                                ? `${absCount} removed or deactivated connected item${absCount === 1 ? '' : 's'}`
-                                                : `${absCount} new connected item${absCount === 1 ? '' : 's'}`;
-                                            return (
-                                                <span
-                                                    className={`nav-badge${isNegative ? ' nav-badge-danger' : ''}`}
-                                                    title={label}
-                                                    aria-label={label}
-                                                >
-                                                    {display}
-                                                </span>
-                                            );
-                                        })()}
+                                        {badgeCount !== 0 && (
+                                            <span
+                                                className="nav-badge"
+                                                title="Updated items"
+                                                aria-label="Updated items"
+                                            />
+                                        )}
                                     </NavLink>
                                 );
                             })}

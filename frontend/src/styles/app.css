@@ -1704,28 +1704,14 @@ body:has(.app-shell) {
 
 .nav-badge {
     position: absolute;
-    top: 3px;
-    right: 6px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    min-width: 18px;
-    height: 17px;
-    padding: 0 5px;
+    top: 6px;
+    right: 8px;
+    width: 8px;
+    height: 8px;
     border-radius: 999px;
-    background: var(--primary);
-    color: var(--on-primary, #ffffff);
-    font-size: 10px;
-    font-weight: 700;
-    line-height: 1;
-    letter-spacing: 0.01em;
+    background: var(--danger);
     pointer-events: none;
     animation: nav-badge-pop 220ms cubic-bezier(.22, 1, .36, 1);
-}
-
-.nav-badge-danger {
-    background: var(--danger);
-    color: #ffffff;
 }
 
 @keyframes nav-badge-pop {
@@ -2700,8 +2686,8 @@ html.landing-page body {
     border-radius: 12px;
     background: var(--bg-soft);
 }
-.dev-switch-row strong { display: flex; align-items: center; gap: 6px; font-size: 14px; }
-.dev-switch-row small { display: block; color: var(--muted); line-height: 1.4; min-height: 1.4em; }
+.dev-switch-row strong { display: flex; align-items: center; gap: 6px; font-size: 14px; line-height: 1.35; }
+.dev-switch-row small { display: block; margin-top: 4px; font-size: 12.5px; color: var(--muted); line-height: 1.4; min-height: 1.4em; }
 .dev-switch {
     position: relative;
     flex: none;
@@ -2929,10 +2915,25 @@ html.landing-page body {
     flex-shrink: 0;
 }
 
+.product-autocomplete-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 200px;
+    padding: 20px 16px;
+    font-size: 13px;
+    color: var(--muted);
+    user-select: none;
+}
+
 .product-error-hint {
-    margin-top: 4px;
-    font-size: 12px;
-    color: var(--danger);
+    margin-top: -2px;
+    margin-bottom: -4px;
+    font-size: 11.5px;
+    line-height: 1.3;
+    color: var(--danger-text);
 }
 
 .receive-modal-main .choice-item-other {
@@ -3037,30 +3038,212 @@ body:has(.app-shell) .modal.modal-receive-wide {
    tab so switching between Automatic Backup and Manual Backup never shifts,
    and pin actions cleanly at the bottom-center on both tabs. */
 body:has(.app-shell) .modal.modal-backup-unified {
-    --modal-form-width: min(480px, 94vw);
+    width: min(540px, 94vw) !important;
+    max-width: min(540px, 94vw) !important;
+    --modal-form-width: min(540px, 94vw);
     --modal-form-cols: minmax(0, 1fr);
-    min-height: 525px;
+    height: 420px;
+    max-height: 94vh;
+    display: flex;
+    flex-direction: column;
+}
+
+body:has(.app-shell) .modal.modal-backup-unified .modal-head {
+    padding: 14px 20px !important;
+    flex-shrink: 0;
 }
 
 body:has(.app-shell) .modal.modal-backup-unified .modal-body {
     flex: 1 1 auto;
     display: flex;
     flex-direction: column;
-    padding: 16px 20px 18px;
+    padding: 18px 22px 20px !important;
+    overflow-y: auto;
 }
 
-body:has(.app-shell) .modal.modal-backup-unified .form {
+.backup-cards-wrap {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.backup-mode-cards {
+    flex: 1 1 auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+}
+
+.backup-choice-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 10px;
+    padding: 24px 18px;
+    border-radius: 14px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.15s ease;
+}
+
+.backup-choice-card:hover {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 5%, var(--surface));
+    transform: translateY(-1px);
+}
+
+.backup-stat-icon {
+    width: 54px;
+    height: 54px;
+    border-radius: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    color: var(--primary);
+}
+
+.backup-stat-title {
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.backup-stat-desc {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.45;
+    max-width: 24ch;
+    min-height: 2.9em;
+}
+
+.backup-step-form {
     flex: 1 1 auto !important;
     display: flex !important;
     flex-direction: column !important;
     align-items: stretch !important;
-    gap: 12px !important;
+    gap: 16px !important;
+}
+
+.backup-step-fields {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.backup-field-row,
+.backup-custom-dates {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+}
+
+.backup-field-row input,
+.backup-field-row select,
+.backup-custom-dates input,
+.backup-custom-dates select {
+    height: 42px;
+    box-sizing: border-box;
+}
+
+@media (max-width: 640px) {
+    .backup-mode-cards,
+    .backup-field-row,
+    .backup-custom-dates {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .backup-choice-card {
+        min-height: 190px;
+    }
 }
 
 body:has(.app-shell) .modal.modal-backup-unified .modal-actions {
     width: 100%;
     margin-top: auto !important;
-    padding-top: 14px !important;
+    padding-top: 6px !important;
+    justify-content: center !important;
+}
+
+/* Order Suggestions — Run Restock Forecast 2-step stat-card modal.
+   Roomier locked dimensions so both the 2 large stat-card buttons (Step 1)
+   and the 3-row AI Smart Trend / 2-row Simple Sales Average form (Step 2)
+   fit cleanly with zero modal-size jumping or scrollbars. */
+body:has(.app-shell) .modal.modal-forecast-unified {
+    width: min(550px, 94vw) !important;
+    max-width: min(550px, 94vw) !important;
+    --modal-form-width: min(550px, 94vw);
+    --modal-form-cols: minmax(0, 1fr);
+    height: 545px;
+    max-height: 94vh;
+    display: flex;
+    flex-direction: column;
+}
+
+body:has(.app-shell) .modal.modal-forecast-unified .backup-step-fields {
+    gap: 18px;
+}
+
+body:has(.app-shell) .modal.modal-forecast-unified .backup-field-row .field,
+body:has(.app-shell) .modal.modal-forecast-unified .backup-field-row .field.field-span-2 {
+    grid-column: auto !important;
+    min-width: 0;
+    width: 100%;
+}
+
+body:has(.app-shell) .modal.modal-forecast-unified .backup-step-fields input,
+body:has(.app-shell) .modal.modal-forecast-unified .backup-step-fields select {
+    width: 100%;
+    max-width: 100%;
+    height: 42px;
+    box-sizing: border-box;
+}
+
+body:has(.app-shell) .modal.modal-forecast-unified .modal-head {
+    padding: 14px 20px !important;
+    flex-shrink: 0;
+}
+
+body:has(.app-shell) .modal.modal-forecast-unified .modal-body {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 22px 20px !important;
+    overflow-y: auto;
+}
+
+body:has(.app-shell) .modal.modal-forecast-unified .backup-choice-card {
+    padding: 32px 20px;
+    gap: 12px;
+}
+
+body:has(.app-shell) .modal.modal-forecast-unified .backup-stat-icon {
+    width: 60px;
+    height: 60px;
+    border-radius: 15px;
+}
+
+body:has(.app-shell) .modal.modal-forecast-unified .backup-stat-title {
+    font-size: 15.5px;
+}
+
+body:has(.app-shell) .modal.modal-forecast-unified .backup-stat-desc {
+    font-size: 13px;
+    max-width: 24ch;
+    min-height: 3.6em;
+}
+
+body:has(.app-shell) .modal.modal-forecast-unified .modal-actions {
+    width: 100%;
+    margin-top: auto !important;
+    padding-top: 8px !important;
     justify-content: center !important;
 }
 
@@ -3243,7 +3426,11 @@ body:has(.app-shell) .modal:has(form, input, select, textarea):not(.modal-receiv
 
 /* Receipt popup after checkout: a receipt is a narrow slip, so it does not
    need the default 520px width. */
-.modal-receipt { width: min(420px, 100%); }
+.modal-receipt {
+    width: fit-content !important;
+    min-width: min(520px, 94vw);
+    max-width: min(820px, 94vw) !important;
+}
 
 /* Adjust modal header icon: same 44px circle pill as the ConfirmDialog info icon. */
 .adjust-header-icon {
@@ -4910,6 +5097,311 @@ button.pos-card:disabled { cursor: not-allowed; }
     padding-inline: 22px;
 }
 
+/* Authentic Philippine Hardware Paper Receipt ("Resibo") look */
+.receipt-paper-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.receipt-paper {
+    background: #fcfbf7;
+    color: #1b2430;
+    border: 1.5px solid #2b3a4a;
+    border-radius: 4px;
+    padding: 16px 18px 14px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+[data-theme="dark"] .receipt-paper {
+    background: #171c24;
+    color: #e6edf3;
+    border-color: #4b5c70;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.receipt-paper-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 10px;
+    border-bottom: 2px solid #2b3a4a;
+}
+
+[data-theme="dark"] .receipt-paper-top {
+    border-bottom-color: #4b5c70;
+}
+
+.receipt-paper-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+}
+
+.receipt-paper-store {
+    font-size: 16px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    line-height: 1.15;
+}
+
+.receipt-paper-badges {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.receipt-paper-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border: 1px solid currentColor;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    opacity: 0.85;
+}
+
+.receipt-paper-badge.is-refunded {
+    border-color: #c81e1e;
+    color: #c81e1e;
+    background: rgba(200, 30, 30, 0.08);
+    opacity: 1;
+}
+
+[data-theme="dark"] .receipt-paper-badge.is-refunded {
+    border-color: #f87171;
+    color: #f87171;
+    background: rgba(248, 113, 113, 0.12);
+}
+
+.receipt-paper-serial {
+    display: inline-flex;
+    align-items: baseline;
+    gap: 4px;
+    white-space: nowrap;
+}
+
+.receipt-paper-no-label {
+    font-size: 11.5px;
+    color: #52606d;
+    font-weight: 600;
+}
+
+[data-theme="dark"] .receipt-paper-no-label {
+    color: #9fb0c3;
+}
+
+.receipt-paper-no {
+    font-size: 15px;
+    font-weight: 800;
+    color: #c81e1e;
+    letter-spacing: 0.03em;
+}
+
+[data-theme="dark"] .receipt-paper-no {
+    color: #f87171;
+}
+
+.receipt-paper-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12.5px;
+}
+
+.receipt-paper-field-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.receipt-paper-field {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    padding: 3px 0 4px;
+    border-bottom: 1px solid #b8c2cc;
+}
+
+[data-theme="dark"] .receipt-paper-field {
+    border-bottom-color: #384657;
+}
+
+.receipt-paper-label {
+    color: #52606d;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+[data-theme="dark"] .receipt-paper-label {
+    color: #9fb0c3;
+}
+
+.receipt-paper-value {
+    font-weight: 600;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.receipt-paper-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+    border: 1.5px solid #2b3a4a;
+}
+
+[data-theme="dark"] .receipt-paper-table {
+    border-color: #4b5c70;
+}
+
+.receipt-paper-table th,
+.receipt-paper-table td {
+    border: 1px solid #b8c2cc;
+    padding: 6px 8px;
+    vertical-align: top;
+}
+
+[data-theme="dark"] .receipt-paper-table th,
+[data-theme="dark"] .receipt-paper-table td {
+    border-color: #384657;
+}
+
+.receipt-paper-table thead th {
+    background: #eef1f4;
+    color: #1b2430;
+    font-size: 10.5px;
+    font-weight: 800;
+    letter-spacing: 0.05em;
+    text-align: left;
+}
+
+[data-theme="dark"] .receipt-paper-table thead th {
+    background: #222b37;
+    color: #e6edf3;
+}
+
+.receipt-paper-table .col-qty {
+    width: 68px;
+    text-align: center;
+    white-space: nowrap;
+}
+
+.receipt-paper-table .col-item {
+    white-space: nowrap;
+}
+
+.receipt-paper-table-wrap {
+    overflow-x: auto;
+}
+
+.receipt-paper-table .col-price,
+.receipt-paper-table .col-amt {
+    text-align: right;
+    white-space: nowrap;
+}
+
+.receipt-paper-table tbody tr.receipt-paper-pad-row td {
+    height: 26px;
+}
+
+.receipt-paper-table tfoot tr.receipt-paper-grand td {
+    background: #eef1f4;
+    border-top: 1.5px solid #2b3a4a;
+    font-size: 13.5px;
+    font-weight: 800;
+}
+
+[data-theme="dark"] .receipt-paper-table tfoot tr.receipt-paper-grand td {
+    background: #222b37;
+    border-top-color: #4b5c70;
+}
+
+.receipt-paper-total-label {
+    text-align: right;
+    letter-spacing: 0.04em;
+}
+
+.receipt-paper-total-sub {
+    text-align: right;
+    color: #52606d;
+    font-weight: 600;
+}
+
+[data-theme="dark"] .receipt-paper-total-sub {
+    color: #9fb0c3;
+}
+
+.receipt-paper-table-wrap.is-scrollable {
+    max-height: 260px;
+    overflow-y: auto;
+}
+
+.receipt-paper-refund-box {
+    padding: 8px 10px;
+    border: 1px solid #c81e1e;
+    border-radius: 4px;
+    background: rgba(200, 30, 30, 0.07);
+    color: #991b1b;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+[data-theme="dark"] .receipt-paper-refund-box {
+    border-color: #f87171;
+    background: rgba(248, 113, 113, 0.12);
+    color: #fca5a5;
+}
+
+.row-actions-inline {
+    display: inline-flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    flex-wrap: nowrap;
+}
+
+/* POS Checkout Recent Activity — auto-fit width so long sale item lines stay on 1 line */
+body:has(.app-shell) .modal.modal-sale-activity-auto {
+    width: fit-content !important;
+    min-width: min(460px, 94vw);
+    max-width: min(820px, 94vw) !important;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+}
+
+body:has(.app-shell) .modal.modal-sale-activity-auto .modal-body {
+    overflow-y: auto;
+    overflow-x: auto;
+}
+
+body:has(.app-shell) .modal.modal-sale-activity-auto .activity-detail-changes li {
+    white-space: nowrap;
+}
+
+.receipt-paper-footer {
+    margin: 0;
+    text-align: center;
+    font-size: 12px;
+    font-style: italic;
+    color: #52606d;
+}
+
+[data-theme="dark"] .receipt-paper-footer {
+    color: #9fb0c3;
+}
+
+.receipt-slip-actions {
+    margin-top: 2px;
+}
+
 /* --------------------------------------------------------------------------
    Responsive
    -------------------------------------------------------------------------- */
@@ -5979,5 +6471,594 @@ body,
     .auth-theme-toggle .icon-btn {
         width: 34px;
         height: 34px;
+    }
+}
+
+/* ==========================================================================
+   Capacity Limit Banner & 2-Step Backup / Batch-Delete Wizard (498/499/500)
+   ========================================================================== */
+.capacity-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+}
+
+.capacity-banner-left {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    min-width: 0;
+}
+
+.capacity-banner-icon {
+    flex-shrink: 0;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.capacity-banner-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.capacity-banner-copy strong {
+    font-size: 13.5px;
+    color: var(--text);
+}
+
+.capacity-banner-copy span {
+    font-size: 12.5px;
+    color: var(--muted);
+    line-height: 1.4;
+}
+
+.capacity-banner-notice {
+    border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+    background: color-mix(in srgb, var(--primary) 6%, var(--surface));
+}
+.capacity-banner-notice .capacity-banner-icon {
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
+    color: var(--primary);
+}
+
+.capacity-banner-warning {
+    border-color: color-mix(in srgb, var(--warning) 45%, var(--border));
+    background: color-mix(in srgb, var(--warning) 8%, var(--surface));
+}
+.capacity-banner-warning .capacity-banner-icon {
+    background: color-mix(in srgb, var(--warning) 16%, transparent);
+    color: var(--warning);
+}
+
+.capacity-banner-full {
+    border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+    background: color-mix(in srgb, var(--danger) 7%, var(--surface));
+}
+.capacity-banner-full .capacity-banner-icon {
+    background: color-mix(in srgb, var(--danger) 15%, transparent);
+    color: var(--danger);
+}
+
+.capacity-menu-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+}
+
+.capacity-menu-btn {
+    position: relative;
+}
+
+.capacity-menu-dot {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    border: 2px solid var(--surface);
+    background: var(--danger);
+}
+
+.audit-auto-dot {
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 10px;
+    height: 10px;
+    border-radius: 999px;
+    border: 2px solid var(--surface);
+    background: var(--success);
+    animation: auditDotPulse 2s ease-in-out infinite;
+}
+
+@keyframes auditDotPulse {
+    0%, 100% {
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--success) 55%, transparent);
+    }
+    50% {
+        box-shadow: 0 0 0 5px transparent;
+    }
+}
+
+.capacity-menu-popover {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+    z-index: 60;
+    width: 300px;
+    max-width: calc(100vw - 32px);
+    padding: 14px;
+    border-radius: 12px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.capacity-popover-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.capacity-popover-badge {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-soft);
+    color: var(--muted);
+}
+
+.capacity-popover-head.is-notice .capacity-popover-badge {
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
+    color: var(--primary);
+}
+.capacity-popover-head.is-warning .capacity-popover-badge {
+    background: color-mix(in srgb, var(--warning) 16%, transparent);
+    color: var(--warning);
+}
+.capacity-popover-head.is-full .capacity-popover-badge {
+    background: color-mix(in srgb, var(--danger) 15%, transparent);
+    color: var(--danger);
+}
+
+.capacity-popover-copy {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.capacity-popover-copy strong {
+    font-size: 13px;
+    color: var(--text);
+}
+
+.capacity-popover-copy span {
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.35;
+}
+
+.capacity-popover-cta {
+    width: 100%;
+    justify-content: center;
+}
+
+.modal-capacity-wizard {
+    width: min(540px, 94vw) !important;
+    max-width: min(540px, 94vw) !important;
+}
+
+.capacity-wizard {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+}
+
+.capacity-action-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+}
+
+.capacity-big-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 12px;
+    min-height: 255px;
+    padding: 24px 18px;
+    border-radius: 14px;
+    border: 1.5px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    transition: border-color 0.2s ease, background-color 0.2s ease, opacity 0.2s ease;
+}
+
+.capacity-big-action {
+    margin-top: 8px;
+    min-height: 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+.capacity-big-icon {
+    width: 56px;
+    height: 56px;
+    border-radius: 14px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--bg-soft);
+    color: var(--muted);
+    transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.capacity-big-title {
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.capacity-big-desc {
+    font-size: 13px;
+    color: var(--muted);
+    line-height: 1.45;
+    max-width: 28ch;
+    min-height: 2.9em;
+}
+
+.capacity-big-pill {
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 600;
+    background: var(--bg-soft);
+    color: var(--muted);
+}
+
+.capacity-big-card.is-active-backup {
+    border-color: color-mix(in srgb, var(--primary) 55%, var(--border));
+    background: color-mix(in srgb, var(--primary) 5%, var(--surface));
+}
+.capacity-big-card.is-active-backup:hover {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 9%, var(--surface));
+}
+.capacity-big-card.is-active-backup .capacity-big-icon {
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
+    color: var(--primary);
+}
+.capacity-big-pill.is-ready {
+    background: color-mix(in srgb, var(--primary) 14%, transparent);
+    color: var(--primary);
+}
+
+.capacity-big-card.is-done {
+    border-color: color-mix(in srgb, var(--success) 50%, var(--border));
+    background: color-mix(in srgb, var(--success) 6%, var(--surface));
+    cursor: default;
+}
+.capacity-big-card.is-done .capacity-big-icon {
+    background: color-mix(in srgb, var(--success) 15%, transparent);
+    color: var(--success);
+}
+.capacity-big-pill.is-done {
+    background: color-mix(in srgb, var(--success) 15%, transparent);
+    color: var(--success);
+}
+
+.capacity-big-card.is-active-delete {
+    border-color: color-mix(in srgb, var(--danger) 55%, var(--border));
+    background: color-mix(in srgb, var(--danger) 5%, var(--surface));
+}
+.capacity-big-card.is-active-delete:hover {
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 9%, var(--surface));
+}
+.capacity-big-card.is-active-delete .capacity-big-icon {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    color: var(--danger);
+}
+.capacity-big-pill.is-danger {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    color: var(--danger);
+}
+
+.capacity-big-card.is-locked {
+    opacity: 0.62;
+    cursor: not-allowed;
+    background: var(--bg-soft);
+}
+
+.capacity-stacked-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    background: rgba(15, 23, 42, 0.45);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+}
+
+.capacity-stacked-modal {
+    width: min(340px, 100%);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px 20px 18px;
+    box-shadow: 0 20px 50px rgba(15, 23, 42, 0.28);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 8px;
+}
+
+.capacity-stacked-icon {
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background: color-mix(in srgb, var(--primary) 12%, transparent);
+    color: var(--primary);
+}
+
+.capacity-stacked-icon.is-danger {
+    background: color-mix(in srgb, var(--danger) 12%, transparent);
+    color: var(--danger);
+}
+
+.capacity-stacked-title {
+    margin: 2px 0 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+}
+
+.capacity-stacked-desc {
+    margin: 0 0 6px;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--muted);
+}
+
+@media (max-width: 560px) {
+    .capacity-action-cards {
+        grid-template-columns: 1fr;
+    }
+    .capacity-big-card {
+        min-height: 156px;
+    }
+}
+
+.capacity-wizard-stage {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 10px;
+    min-height: 84px;
+}
+
+.capacity-stage-box {
+    min-height: 78px;
+    align-items: center;
+}
+
+.capacity-status-box {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--success) 42%, var(--border));
+    background: color-mix(in srgb, var(--success) 8%, var(--surface));
+}
+
+.capacity-status-box strong {
+    display: block;
+    font-size: 13px;
+    color: var(--text);
+}
+
+.capacity-status-box p {
+    margin: 2px 0 0;
+    font-size: 12.5px;
+    line-height: 1.4;
+}
+
+.capacity-status-icon {
+    flex-shrink: 0;
+    color: var(--success);
+    margin-top: 1px;
+    display: inline-flex;
+}
+
+.capacity-wizard .modal-actions {
+    margin-top: auto;
+}
+
+.capacity-wizard-steps {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.capacity-step-pill {
+    flex: 1;
+    text-align: center;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    color: var(--muted);
+}
+
+.capacity-step-pill.is-active {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 10%, var(--surface));
+    color: var(--primary);
+}
+
+.capacity-step-pill.is-done {
+    border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+    background: color-mix(in srgb, var(--success) 10%, var(--surface));
+    color: var(--success);
+}
+
+.capacity-meter-card {
+    padding: 12px 14px;
+    border: 1px solid var(--border-soft);
+    border-radius: 10px;
+    background: var(--bg-soft);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 0.35s ease, background-color 0.35s ease;
+}
+
+.capacity-meter-card.is-backed-up {
+    border-color: color-mix(in srgb, var(--success) 45%, var(--border));
+    background: color-mix(in srgb, var(--success) 6%, var(--surface));
+}
+
+.capacity-meter-label-done {
+    color: var(--success);
+    font-weight: 600;
+}
+
+.capacity-meter-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12.5px;
+    color: var(--muted);
+}
+
+.capacity-meter-head > span,
+.capacity-meter-head > strong {
+    white-space: nowrap;
+}
+
+.capacity-meter-head strong {
+    color: var(--text);
+}
+
+.capacity-meter-track {
+    width: 100%;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--border-soft);
+    overflow: hidden;
+}
+
+.capacity-meter-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--primary);
+    transition: width 0.45s ease, background-color 0.45s ease;
+}
+.capacity-meter-fill.is-warning { background: var(--warning); }
+.capacity-meter-fill.is-full { background: var(--danger); }
+.capacity-meter-fill.is-backed-up { background: var(--success); }
+
+.capacity-wizard-error {
+    padding: 10px 12px;
+    border-radius: 8px;
+    border: 1px solid color-mix(in srgb, var(--danger) 40%, var(--border));
+    background: color-mix(in srgb, var(--danger) 8%, var(--surface));
+    color: var(--danger-text);
+    font-size: 12.5px;
+}
+
+.capacity-backup-badge {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid color-mix(in srgb, var(--success) 40%, var(--border));
+    background: color-mix(in srgb, var(--success) 9%, var(--surface));
+    color: var(--success);
+    font-size: 12.5px;
+}
+
+.capacity-prune-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+}
+
+.capacity-prune-option {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 11px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.capacity-prune-option strong {
+    font-size: 13px;
+}
+
+.capacity-prune-option span {
+    font-size: 11.5px;
+    color: var(--muted);
+    line-height: 1.3;
+}
+
+.capacity-prune-option.is-selected {
+    border-color: var(--danger);
+    background: color-mix(in srgb, var(--danger) 7%, var(--surface));
+}
+
+.capacity-prune-option.is-selected strong {
+    color: var(--danger);
+}
+
+@media (max-width: 560px) {
+    .capacity-banner {
+        flex-direction: column;
+        align-items: stretch;
+    }
+    .capacity-banner .btn {
+        width: 100%;
+    }
+    .capacity-prune-grid {
+        grid-template-columns: 1fr;
     }
 }
