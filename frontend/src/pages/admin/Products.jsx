@@ -2981,19 +2981,21 @@ export default function Products() {
                                     <span className={`pill ${detailState.className}`}>{detailState.label}</span>
                                 </dd>
                             </div>
-                            {(viewingProduct.last_supplier_name || viewingProduct.last_supplier_active === false) && (
-                                <div className="activity-detail-item">
-                                    <dt>Supplier</dt>
-                                    <dd>
-                                        {viewingProduct.last_supplier_active === false ? (
-                                            <span>
-                                                {viewingProduct.last_supplier_name ? `${viewingProduct.last_supplier_name} ` : ''}
-                                                <span className="pill pill-muted">Inactive</span>
-                                            </span>
-                                        ) : viewingProduct.last_supplier_name}
-                                    </dd>
-                                </div>
-                            )}
+                            <div className="activity-detail-item">
+                                <dt>Supplier</dt>
+                                <dd>
+                                    {viewingProduct.last_supplier_active === false ? (
+                                        <span>
+                                            {viewingProduct.last_supplier_name ? `${viewingProduct.last_supplier_name} ` : ''}
+                                            <span className="pill pill-muted">Inactive</span>
+                                        </span>
+                                    ) : viewingProduct.last_supplier_name ? (
+                                        viewingProduct.last_supplier_name
+                                    ) : (
+                                        <span className="pill pill-muted">No supplier</span>
+                                    )}
+                                </dd>
+                            </div>
                             <div className="activity-detail-item">
                                 <dt>PO Number</dt>
                                 <dd className="mono">{viewingProduct.last_po_number || '—'}</dd>

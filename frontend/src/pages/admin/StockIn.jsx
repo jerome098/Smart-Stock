@@ -2663,7 +2663,11 @@ export default function StockIn() {
                                                         {product.last_supplier_name ? `${product.last_supplier_name} ` : ''}
                                                         <span className="pill pill-muted">Inactive</span>
                                                     </span>
-                                                ) : (product.last_supplier_name || '—')}
+                                                ) : product.last_supplier_name ? (
+                                                    product.last_supplier_name
+                                                ) : (
+                                                    <span className="pill pill-muted">No supplier</span>
+                                                )}
                                             </td>
                                             <td>{product.category ? highlight(product.category, search.trim()) : <span className="muted">—</span>}</td>
                                             <td>{product.current_stock}</td>
@@ -4365,7 +4369,11 @@ export default function StockIn() {
                                             {viewingStock.last_supplier_name ? `${viewingStock.last_supplier_name} ` : ''}
                                             <span className="pill pill-muted">Inactive</span>
                                         </span>
-                                    ) : (viewingStock.last_supplier_name || '—')}
+                                    ) : viewingStock.last_supplier_name ? (
+                                        viewingStock.last_supplier_name
+                                    ) : (
+                                        <span className="pill pill-muted">No supplier</span>
+                                    )}
                                 </dd>
                             </div>
                             <div className="activity-detail-item">
