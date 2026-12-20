@@ -198,7 +198,7 @@ export function checkLocalHardware(rawName, existingProducts = []) {
         return {
             status: 'invalid',
             isHardware: false,
-            message: `"${trimmed}" is not valid hardware equipment. Choose from the suggested hardware products.`,
+            message: 'Invalid product name.',
         };
     }
 
@@ -226,7 +226,7 @@ export function checkLocalHardware(rawName, existingProducts = []) {
         return {
             status: 'invalid',
             isHardware: false,
-            message: `"${trimmed}" is not hardware equipment or construction supply. Only hardware products are allowed.`,
+            message: 'Invalid product name.',
         };
     }
 
