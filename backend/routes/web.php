@@ -305,6 +305,10 @@ Route::middleware(['auth:sanctum', EnsureTokenCanAccess::class, EnsureAccountSet
         ->where('id', '[0-9]{1,18}')
         ->name('suppliers.update')
         ->middleware(EnsureUserIsAdmin::class);
+    Route::post('/api/suppliers/{id}/activate', [SupplierController::class, 'activate'])
+        ->where('id', '[0-9]{1,18}')
+        ->name('suppliers.activate')
+        ->middleware(EnsureUserIsAdmin::class);
     Route::post('/api/suppliers/seed', [SupplierController::class, 'seed'])
         ->name('suppliers.seed')
         ->middleware(EnsureUserIsAdmin::class);

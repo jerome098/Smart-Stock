@@ -271,6 +271,10 @@ export default function Suppliers() {
     const [deletingId, setDeletingId] = useState(null);
     const [removeError, setRemoveError] = useState(null);
 
+    const [activateSupplier, setActivateSupplier] = useState(null);
+    const [activatingId, setActivatingId] = useState(null);
+    const [activateError, setActivateError] = useState(null);
+
     // Supplier List kebab (seed sample data / delete all) state.
     const [suppliersOptionsOpen, setSuppliersOptionsOpen] = useState(false);
     const suppliersOptionsRef = useRef(null);
@@ -710,6 +714,25 @@ export default function Suppliers() {
         }
     }
 
+    async function handleActivateConfirm() {
+        const target = activateSupplier;
+        if (!target) return;
+
+        setActivatingId(target.id);
+        setActivateError(null);
+
+        try {
+            const response = await post(`/api/suppliers/${target.id}/activate`);
+            setActivateSupplier(null);
+            setToast(response?.message ?? 'Supplier activated successfully.');
+            await refresh();
+        } catch (err) {
+            setActivateError(validationMessages(err)[0] ?? err.message ?? 'Could not activate the supplier.');
+        } finally {
+            setActivatingId(null);
+        }
+    }
+
     async function handleSeedSuppliers(indices) {
         if (seeding) return;
         setSeeding(true);
@@ -1121,7 +1144,7 @@ export default function Suppliers() {
                                                         <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
                                                     </svg>
                                                 </Tooltip>
-                                                {isActive && (
+                                                {isActive ? (
                                                 <Tooltip
                                                     label="Deactivate"
                                                     className="btn btn-ghost btn-sm btn-danger-text action-icon-btn"
@@ -1134,6 +1157,21 @@ export default function Suppliers() {
                                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                                                         <circle cx="12" cy="12" r="9" />
                                                         <line x1="5.6" y1="5.6" x2="18.4" y2="18.4" />
+                                                    </svg>
+                                                </Tooltip>
+                                                ) : (
+                                                <Tooltip
+                                                    label="Activate"
+                                                    className="btn btn-ghost btn-sm action-icon-btn"
+                                                    disabled={activatingId === supplier.id}
+                                                    onClick={() => {
+                                                        setActivateError(null);
+                                                        setActivateSupplier(supplier);
+                                                    }}
+                                                >
+                                                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                                        <circle cx="12" cy="12" r="9" />
+                                                        <path d="m9 12 2 2 4-4" />
                                                     </svg>
                                                 </Tooltip>
                                                 )}
@@ -1600,6 +1638,25 @@ export default function Suppliers() {
                         if (deletingId !== removeSupplier?.id) {
                             setRemoveSupplier(null);
                             setRemoveError(null);
+                        }
+                    }}
+                />
+            )}
+
+            {activateSupplier && (
+                <ConfirmDialog
+                    tone="info"
+                    title={<>Activate <strong>{activateSupplier.name}</strong>?</>}
+                    description="This reactivates the supplier so it can be selected again in the Supplier List and Stock-In dropdown."
+                    confirmLabel="Activate"
+                    loadingLabel="Activating…"
+                    loading={activatingId === activateSupplier?.id}
+                    error={activateError}
+                    onConfirm={handleActivateConfirm}
+                    onCancel={() => {
+                        if (activatingId !== activateSupplier?.id) {
+                            setActivateSupplier(null);
+                            setActivateError(null);
                         }
                     }}
                 />

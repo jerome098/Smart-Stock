@@ -160,6 +160,36 @@ class SupplierController extends Controller
     }
 
     /**
+     * Reactivate a deactivated supplier.
+     */
+    public function activate(int $id): JsonResponse
+    {
+        $user = $this->currentUser();
+        if (! $user) {
+            return response()->json(['message' => 'Authentication required.'], 401);
+        }
+
+        $supplier = Supplier::find($id);
+        if (! $supplier) {
+            return response()->json(['message' => 'Supplier not found.'], 404);
+        }
+
+        if ($supplier->is_active) {
+            return response()->json(['message' => 'Supplier is already active.', 'supplier' => $supplier]);
+        }
+
+        $before = ['is_active' => false];
+        $supplier->update(['is_active' => true]);
+
+        ActivityLogger::safe(fn () => ActivityLogger::supplierUpdated($user, $supplier->fresh(), $before));
+
+        return response()->json([
+            'message' => 'Supplier activated successfully.',
+            'supplier' => $supplier->fresh(),
+        ]);
+    }
+
+    /**
      * Seed selected sample hardware suppliers (defaults to all 7 when no indices are provided).
      */
     public function seed(Request $request): JsonResponse

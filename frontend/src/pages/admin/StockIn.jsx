@@ -499,14 +499,6 @@ const STOCK_TABS = [
         emptySub: 'Deactivated items will appear here and can be reactivated anytime.',
     },
     {
-        key: 'inactive_supplier',
-        label: 'Inactive Supplier',
-        title: 'Inactive Supplier Items',
-        description: 'Items deactivated because their linked supplier was removed.',
-        emptyTitle: 'No inactive-supplier items',
-        emptySub: 'Items whose supplier was removed will appear here.',
-    },
-    {
         key: 'defect',
         label: 'Defect Items',
         title: 'Defect Items',
@@ -529,14 +521,6 @@ const STOCK_TABS = [
         description: 'Stock items not currently linked to any supplier.',
         emptyTitle: 'No items without a supplier',
         emptySub: 'Items with no assigned supplier will appear here.',
-    },
-    {
-        key: 'all',
-        label: 'All',
-        title: 'All Stock Items',
-        description: 'Complete overview of every stock item across all statuses.',
-        emptyTitle: 'No products yet',
-        emptySub: 'Receive a new product to populate this list.',
     },
 ];
 
@@ -1129,8 +1113,6 @@ export default function StockIn() {
                 return products.filter((p) => !p.is_active && !p.is_defect && p.last_supplier_active !== false);
             case 'no_supplier':
                 return products.filter((p) => !p.is_defect && !p.last_supplier_id && !p.last_supplier_name);
-            case 'inactive_supplier':
-                return products.filter((p) => !p.is_active && !p.is_defect && p.last_supplier_active === false);
             case 'defect':
                 return products.filter((p) => Boolean(p.is_defect));
             case 'all':
@@ -1151,11 +1133,17 @@ export default function StockIn() {
                 || String(product.last_stock_in_reference_id ?? '').toLowerCase().includes(q);
             const matchesCategory = !categoryFilter || product.category === categoryFilter;
             const matchesUnit = !unitFilter || product.receiving_unit === unitFilter;
-            const matchesLevel = !levelFilter || stockStateKey(product) === levelFilter;
+            const matchesSupplier = !levelFilter || String(product.last_supplier_name ?? '') === levelFilter;
 
-            return matchesSearch && matchesCategory && matchesUnit && matchesLevel;
+            return matchesSearch && matchesCategory && matchesUnit && matchesSupplier;
         });
     }, [tabProducts, search, categoryFilter, unitFilter, levelFilter]);
+
+    const supplierOptions = useMemo(
+        () => [...new Set(products.map((p) => String(p?.last_supplier_name ?? '').trim()).filter(Boolean))]
+            .sort((a, b) => a.localeCompare(b)),
+        [products]
+    );
 
     const hasActiveFilters = Boolean(search.trim() || categoryFilter || unitFilter || levelFilter);
 
@@ -1285,7 +1273,7 @@ export default function StockIn() {
             if (actual) {
                 const actualKey = stockStateKey(actual);
                 const actualTab = actualKey === 'inactive'
-                    ? (actual.last_supplier_active === false ? 'inactive_supplier' : 'deactivated')
+                    ? 'deactivated'
                     : actualKey;
                 if (actualTab !== stockTab && VALID_STOCK_TABS.has(actualTab)) {
                     setStockTab(actualTab);
@@ -2393,13 +2381,12 @@ export default function StockIn() {
                                 </select>
                             </label>
                             <label className="field">
-                                <span>Stock status</span>
+                                <span>Supplier</span>
                                 <select className="input" value={levelFilter} onChange={(event) => setLevelFilter(event.target.value)}>
-                                    <option value="">All statuses</option>
-                                    <option value="in">In stock</option>
-                                    <option value="low">Low stock</option>
-                                    <option value="out">Critical / out of stock</option>
-                                    <option value="defect">Defect items</option>
+                                    <option value="">All suppliers</option>
+                                    {supplierOptions.map((sup) => (
+                                        <option key={sup} value={sup}>{sup}</option>
+                                    ))}
                                 </select>
                             </label>
                             <div className="field">
