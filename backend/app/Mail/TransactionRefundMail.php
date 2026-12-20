@@ -47,16 +47,19 @@ class TransactionRefundMail extends Mailable
         $formattedTotal = 'PHP ' . number_format($totalAmount, 2);
         $sentAt = now()->format('M d, Y g:i A');
 
-        $itemsHtml = '';
+        $itemsRowsHtml = '';
         $itemsText = '';
         foreach ($items as $item) {
-            $itemsHtml .= '<li>' . e($item['name']) . ' &times; ' . (int) $item['quantity']
-                . ' @ PHP ' . number_format((float) $item['unit_price'], 2)
-                . ' = <strong>PHP ' . number_format((float) $item['line_total'], 2) . '</strong></li>';
+            $itemsRowsHtml .= '<tr>'
+                . '<td style="padding:6px 8px;border:1px solid #cbd5e1;text-align:center">' . (int) $item['quantity'] . '</td>'
+                . '<td style="padding:6px 8px;border:1px solid #cbd5e1">' . e($item['name']) . '</td>'
+                . '<td style="padding:6px 8px;border:1px solid #cbd5e1;text-align:right">PHP ' . number_format((float) $item['unit_price'], 2) . '</td>'
+                . '<td style="padding:6px 8px;border:1px solid #cbd5e1;text-align:right"><strong>PHP ' . number_format((float) $item['line_total'], 2) . '</strong></td>'
+                . '</tr>';
             $itemsText .= sprintf(
-                "- %s x %d @ PHP %.2f = PHP %.2f\n",
-                $item['name'],
+                "- %d x %s @ PHP %.2f = PHP %.2f\n",
                 (int) $item['quantity'],
+                $item['name'],
                 (float) $item['unit_price'],
                 (float) $item['line_total']
             );
@@ -71,40 +74,48 @@ class TransactionRefundMail extends Mailable
             ? "\nGCash Reminder: Inventory has been restored in Smart-Stock, but the GCash/Xendit payment must still be refunded manually in your GCash or Xendit dashboard.\n"
             : '';
 
-        $reasonHtml = filled($reason) ? '<li><strong>Reason / Note:</strong> ' . e((string) $reason) . '</li>' : '';
-        $reasonText = filled($reason) ? "- Reason / Note: {$reason}\n" : '';
+        $reasonHtml = filled($reason) ? '<p style="margin:4px 0"><strong>Refund Reason:</strong> ' . e((string) $reason) . '</p>' : '';
+        $reasonText = filled($reason) ? "- Refund Reason: {$reason}\n" : '';
 
-        $this->htmlBody = '<div style="font-family:Arial,sans-serif;max-width:600px">'
-            . '<h2>Transaction Refund Notification</h2>'
+        $this->htmlBody = '<div style="font-family:Arial,sans-serif;max-width:620px;color:#0f172a;border:1px solid #cbd5e1;padding:18px;border-radius:6px">'
+            . '<table style="width:100%;margin-bottom:6px"><tr>'
+            . '<td><strong style="font-size:17px;letter-spacing:0.8px">SMART-STOCK HARDWARE</strong><br><span style="display:inline-block;margin-top:4px;padding:2px 8px;border:1px solid #475569;font-size:11px;font-weight:700;letter-spacing:0.8px">SALES RECEIPT (REFUNDED)</span></td>'
+            . '<td style="text-align:right;vertical-align:top;font-weight:700;font-family:monospace">No. <span style="color:#dc2626">' . $safeReceipt . '</span></td>'
+            . '</tr></table>'
+            . '<hr style="border:none;border-top:2px solid #0f172a;margin:10px 0">'
             . "<p>Hello {$safeName},</p>"
             . "<p>Sale receipt <strong>{$safeReceipt}</strong> has been refunded and its items have been returned to inventory.</p>"
-            . '<ul>'
-            . "<li><strong>Receipt:</strong> {$safeReceipt}</li>"
-            . "<li><strong>Payment Method:</strong> {$methodLabel}</li>"
-            . "<li><strong>Refunded Total:</strong> {$formattedTotal}</li>"
-            . '<li><strong>Original Cashier:</strong> ' . e($cashierName) . '</li>'
-            . '<li><strong>Refunded By:</strong> ' . e($refundedBy) . '</li>'
+            . '<p style="margin:4px 0"><strong>Date:</strong> ' . e($sentAt) . '</p>'
+            . '<p style="margin:4px 0"><strong>Cashier:</strong> ' . e($cashierName) . " &nbsp;|&nbsp; <strong>Payment:</strong> {$methodLabel}</p>"
+            . '<p style="margin:4px 0"><strong>Refunded By:</strong> ' . e($refundedBy) . '</p>'
             . $reasonHtml
-            . '<li><strong>Time:</strong> ' . e($sentAt) . '</li>'
-            . '</ul>'
-            . '<p><strong>Returned Items:</strong></p>'
-            . "<ul>{$itemsHtml}</ul>"
+            . '<table style="width:100%;border-collapse:collapse;margin:12px 0;font-size:13px">'
+            . '<thead><tr style="background:#f1f5f9">'
+            . '<th style="padding:6px 8px;border:1px solid #cbd5e1;text-align:center">QUANTITY</th>'
+            . '<th style="padding:6px 8px;border:1px solid #cbd5e1;text-align:left">ARTICLES / ITEM</th>'
+            . '<th style="padding:6px 8px;border:1px solid #cbd5e1;text-align:right">UNIT PRICE</th>'
+            . '<th style="padding:6px 8px;border:1px solid #cbd5e1;text-align:right">AMOUNT</th>'
+            . '</tr></thead>'
+            . "<tbody>{$itemsRowsHtml}</tbody>"
+            . '<tfoot>'
+            . '<tr style="background:#f8fafc"><td colspan="3" style="padding:6px 8px;border:1px solid #cbd5e1;text-align:right"><strong>TOTAL AMOUNT (REFUNDED)</strong></td><td style="padding:6px 8px;border:1px solid #cbd5e1;text-align:right"><strong>' . $formattedTotal . '</strong></td></tr>'
+            . '</tfoot></table>'
             . $gcashNoticeHtml
             . '<p><a href="' . $safeUrl . '" style="background:#1F3864;color:#fff;padding:10px 16px;text-decoration:none;border-radius:4px;display:inline-block">View Transactions</a></p>'
-            . '<p style="font-size:11px;color:#94a3b8;margin-top:16px">Smart-Stock refund notice &middot; ' . e($sentAt) . '</p>'
+            . '<p style="font-size:11px;color:#94a3b8;margin-top:16px">Smart-Stock Hardware Sales Receipt Refund Notice &middot; ' . e($sentAt) . '</p>'
             . '</div>';
 
-        $this->textBody = "Transaction Refund Notification\n\n"
+        $this->textBody = "SMART-STOCK HARDWARE - SALES RECEIPT (REFUNDED)\n"
+            . "No. {$receiptNo}\n\n"
             . "Hello {$toName},\n\n"
             . "Sale receipt {$receiptNo} has been refunded and its items have been returned to inventory.\n"
-            . "- Receipt: {$receiptNo}\n"
-            . "- Payment Method: {$methodLabel}\n"
-            . "- Refunded Total: {$formattedTotal}\n"
-            . "- Original Cashier: {$cashierName}\n"
+            . "- Date: {$sentAt}\n"
+            . "- Cashier: {$cashierName}\n"
+            . "- Payment: {$methodLabel}\n"
             . "- Refunded By: {$refundedBy}\n"
-            . $reasonText
-            . "- Time: {$sentAt}\n\n"
-            . "Returned Items:\n{$itemsText}"
+            . $reasonText . "\n"
+            . "Articles / Items:\n{$itemsText}\n"
+            . "TOTAL AMOUNT (REFUNDED): {$formattedTotal}\n"
             . $gcashNoticeText . "\n"
             . "View Transactions: {$transactionsUrl}\n";
     }

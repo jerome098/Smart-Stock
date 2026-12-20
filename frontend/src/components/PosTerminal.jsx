@@ -43,6 +43,7 @@ export default function PosTerminal({ channel = 'cashier' }) {
     const navigate = useNavigate();
 
     const [items, setItems] = useState([]);
+    const [categoriesList, setCategoriesList] = useState([]);
     const [loading, setLoading] = useState(true);
     usePageLoadbar(loading);
     const [error, setError] = useState(null);
@@ -184,16 +185,35 @@ export default function PosTerminal({ channel = 'cashier' }) {
                 }
             });
 
+        if (isAdmin) {
+            get('/api/categories')
+                .then((res) => {
+                    if (active) {
+                        setCategoriesList(Array.isArray(res?.categories) ? res.categories : []);
+                    }
+                })
+                .catch(() => {});
+        }
+
         return () => {
             active = false;
         };
     }, [navigate, isAdmin, devMode]);
 
     const categories = useMemo(() => {
-        const set = new Set(items.map((item) => item.category).filter(Boolean));
-
-        return [...set].sort((a, b) => a.localeCompare(b));
-    }, [items]);
+        const map = new Map();
+        const addCat = (raw) => {
+            const trimmed = String(raw ?? '').trim();
+            if (!trimmed) return;
+            const key = trimmed.toLowerCase();
+            if (!map.has(key)) {
+                map.set(key, trimmed);
+            }
+        };
+        categoriesList.forEach((cat) => addCat(cat?.name));
+        items.forEach((item) => addCat(item?.category));
+        return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+    }, [categoriesList, items]);
 
     const filtered = useMemo(() => {
         const needle = search.trim().toLowerCase();
@@ -1266,7 +1286,7 @@ export default function PosTerminal({ channel = 'cashier' }) {
                         </span>
                     }
                     noClose
-                    className="modal-receipt"
+                    className="modal-detail-wide"
                     onClose={() => {
                         if (!submitting) {
                             setConfirmCheckoutOpen(false);
@@ -1274,49 +1294,59 @@ export default function PosTerminal({ channel = 'cashier' }) {
                     }}
                 >
                     <div className="receipt">
-                        <dl className="receipt-dl">
+                        <div style={{ textAlign: 'center', marginBottom: 10 }}>
+                            <div style={{ fontSize: 16, fontWeight: 800, letterSpacing: '0.05em' }}>SMART-STOCK HARDWARE</div>
+                        </div>
+
+                        <dl className="receipt-dl" style={{ marginBottom: 10 }}>
                             <div className="receipt-dl-row">
-                                <dt>Payment method</dt>
+                                <dt style={{ whiteSpace: 'nowrap', width: 'auto', maxWidth: 'none' }}>Cashier</dt>
+                                <dd><strong>{user?.name || '—'}</strong></dd>
+                            </div>
+                            <div className="receipt-dl-row">
+                                <dt style={{ whiteSpace: 'nowrap', width: 'auto', maxWidth: 'none' }}>Payment</dt>
                                 <dd><strong>Cash</strong></dd>
                             </div>
                         </dl>
 
-                        <div className="receipt-divider" role="separator" aria-hidden="true" />
-
-                        <dl className="receipt-dl">
-                            <div className="receipt-dl-row receipt-dl-items">
-                                <dt>Items</dt>
-                                <dd>
-                                    <ul className="receipt-dl-list">
+                        <div className="table-shell" style={{ marginBottom: 12, maxHeight: '36vh', overflowY: 'auto' }}>
+                            <div className="table-wrap">
+                                <table className="table" style={{ fontSize: 12.5, width: '100%' }}>
+                                    <thead>
+                                        <tr>
+                                            <th style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>QUANTITY</th>
+                                            <th style={{ padding: '6px 8px' }}>ARTICLES / ITEM</th>
+                                            <th style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>UNIT PRICE</th>
+                                            <th style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>AMOUNT</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody>
                                         {cart.map((line) => (
-                                            <li key={line.product.id}>
-                                                <span className="receipt-dl-item-name">
-                                                    {line.product.name}
-                                                    <small className="muted"> ×{line.quantity}</small>
-                                                </span>
-                                                <span className="receipt-dl-item-price">
-                                                    {formatPeso(Math.round(Number(line.product.price) * line.quantity * 100) / 100)}
-                                                </span>
-                                            </li>
+                                            <tr key={line.product.id}>
+                                                <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>{line.quantity}</td>
+                                                <td style={{ padding: '6px 8px' }}>{line.product.name}</td>
+                                                <td style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>{formatPeso(Number(line.product.price))}</td>
+                                                <td style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
+                                                    <strong>{formatPeso(Math.round(Number(line.product.price) * line.quantity * 100) / 100)}</strong>
+                                                </td>
+                                            </tr>
                                         ))}
-                                    </ul>
-                                </dd>
+                                    </tbody>
+                                </table>
                             </div>
-                        </dl>
-
-                        <div className="receipt-divider" role="separator" aria-hidden="true" />
+                        </div>
 
                         <dl className="receipt-dl">
-                            <div className="receipt-dl-row">
-                                <dt>Total</dt>
+                            <div className="receipt-dl-row receipt-dl-emphasis">
+                                <dt style={{ whiteSpace: 'nowrap', width: 'auto', maxWidth: 'none' }}>TOTAL AMOUNT</dt>
                                 <dd><strong>{formatPeso(total)}</strong></dd>
                             </div>
                             <div className="receipt-dl-row">
-                                <dt>Payment</dt>
+                                <dt style={{ whiteSpace: 'nowrap', width: 'auto', maxWidth: 'none' }}>Payment Received</dt>
                                 <dd><strong>{formatPeso(paymentValue)}</strong></dd>
                             </div>
-                            <div className="receipt-dl-row receipt-dl-emphasis">
-                                <dt>Change</dt>
+                            <div className="receipt-dl-row">
+                                <dt style={{ whiteSpace: 'nowrap', width: 'auto', maxWidth: 'none' }}>Change</dt>
                                 <dd><strong>{formatPeso(Math.max(0, change))}</strong></dd>
                             </div>
                         </dl>
