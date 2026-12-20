@@ -46,7 +46,7 @@ class AccountCreatedMail extends Mailable
         $safeUsername = e($username);
         $safeRole = e($this->roleLabel);
         $safeUrl = e($loginUrl);
-        $sentAt = now()->format('M d, Y g:i A');
+        $sentAt = now('Asia/Manila')->format('M d, Y g:i A');
         $passwordHtmlRow = $defaultPassword !== null && $defaultPassword !== ''
             ? '<li><strong>Default Password:</strong> <code style="background:#f1f5f9;padding:2px 6px;border-radius:4px;font-family:monospace">' . e($defaultPassword) . '</code></li>'
             : '';

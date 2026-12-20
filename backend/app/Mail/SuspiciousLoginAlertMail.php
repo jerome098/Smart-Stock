@@ -38,7 +38,7 @@ class SuspiciousLoginAlertMail extends Mailable
         $safeId = e($identifier);
         $safeIp = e($ipAddress);
         $safeUrl = e($auditLogsUrl);
-        $sentAt = now()->format('M d, Y g:i A');
+        $sentAt = now('Asia/Manila')->format('M d, Y g:i A');
 
         $this->htmlBody = '<div style="font-family:Arial,sans-serif;max-width:600px">'
             . '<h2 style="color:#b91c1c">Suspicious Sign-In Activity Detected</h2>'
