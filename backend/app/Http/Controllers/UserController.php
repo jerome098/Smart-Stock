@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Services\ActivityLogger;
 use App\Services\BrevoMailer;
+use App\Services\CapacityLimitService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -43,6 +44,10 @@ class UserController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        if ($limitResp = CapacityLimitService::limitExceededResponse('users')) {
+            return $limitResp;
+        }
+
         $data = $this->validateCreate($request);
         $plainPassword = ! empty($data['password'])
             ? (string) $data['password']
