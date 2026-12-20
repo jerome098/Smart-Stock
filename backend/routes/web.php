@@ -13,6 +13,7 @@ use App\Http\Controllers\SystemResetController;
 use App\Http\Controllers\TransactionSuggestionController;
 use App\Http\Controllers\UserController;
 use App\Http\Controllers\Auth\AuthController;
+use App\Http\Middleware\EnsureTokenCanAccess;
 use App\Http\Middleware\EnsureUserIsAdmin;
 use App\Http\Middleware\EnsureUserIsCashier;
 use App\Http\Middleware\EnsureAccountSetupComplete;
@@ -81,9 +82,9 @@ Route::get('/api/auth/user', [AuthController::class, 'apiUser'])->name('api.auth
 Route::get('/api/public/stats', [DashboardController::class, 'publicStats'])->name('public.stats');
 
 // ------------------------------------------------------------------
-// Authenticated API
+// Authenticated API (Browser Session Cookie OR Sanctum Bearer Token)
 // ------------------------------------------------------------------
-Route::middleware(['auth', EnsureAccountSetupComplete::class])->group(function () {
+Route::middleware(['auth:sanctum', EnsureTokenCanAccess::class, EnsureAccountSetupComplete::class])->group(function () {
     // API routes — read-only for cashier, write ops admin-only per BRD
     Route::post('/api/inventory/add', [InventoryController::class, 'store'])->name('inventory.add')->middleware(EnsureUserIsAdmin::class);
     Route::put('/api/inventory/update', [InventoryController::class, 'updateProduct'])->name('inventory.update.product')->middleware(EnsureUserIsAdmin::class);
@@ -115,6 +116,9 @@ Route::middleware(['auth', EnsureAccountSetupComplete::class])->group(function (
     // AI product-field suggestions (Google Gemini) for the Add/Edit form.
     Route::post('/api/inventory/suggest', [ProductSuggestionController::class, 'suggest'])
         ->name('inventory.suggest')
+        ->middleware(EnsureUserIsAdmin::class);
+    Route::post('/api/inventory/suggest-names', [ProductSuggestionController::class, 'suggestNames'])
+        ->name('inventory.suggestNames')
         ->middleware(EnsureUserIsAdmin::class);
     Route::get('/api/inventory/placeholder-sample', [ProductSuggestionController::class, 'placeholderSample'])
         ->name('inventory.placeholderSample')
@@ -224,6 +228,12 @@ Route::middleware(['auth', EnsureAccountSetupComplete::class])->group(function (
         ->middleware(EnsureUserIsAdmin::class);
     Route::post('/api/system/import-dataset', [SystemResetController::class, 'importDataset'])
         ->name('system.importDataset')
+        ->middleware(EnsureUserIsAdmin::class);
+    Route::get('/api/system/capacity-status', [SystemResetController::class, 'capacityStatus'])
+        ->name('system.capacityStatus')
+        ->middleware(EnsureUserIsAdmin::class);
+    Route::post('/api/system/capacity-prune', [SystemResetController::class, 'capacityPrune'])
+        ->name('system.capacityPrune')
         ->middleware(EnsureUserIsAdmin::class);
 
     // User management API (Admin only) — BRD (Account Management)

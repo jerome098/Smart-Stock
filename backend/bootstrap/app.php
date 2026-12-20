@@ -35,6 +35,12 @@ return Application::configure(basePath: dirname(__DIR__))
         // no-store caching, HSTS (HTTPS), walang X-Powered-By — sa LAHAT ng
         // response ng API (kasama ang 401/403/404/419/429 error responses).
         $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+
+        // Allow stateless Sanctum Bearer-token API calls without CSRF cookie
+        // while keeping browser cookie sessions 100% CSRF-protected.
+        $middleware->web(replace: [
+            \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class => \App\Http\Middleware\VerifyCsrfToken::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         // Pure JSON API: lahat ng error (404, 500, validation atbp.) ay sumasagot
