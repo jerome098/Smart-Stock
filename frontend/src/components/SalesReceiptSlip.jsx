@@ -1,13 +1,5 @@
 import { formatPeso } from '../lib/format.js';
 
-function escapeHtml(text) {
-    return String(text ?? '')
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;')
-        .replace(/"/g, '&quot;');
-}
-
 function formatReceiptDate(value) {
     if (!value) return '';
     // If already a human-formatted date string (e.g. from Transactions API),
@@ -52,128 +44,21 @@ export default function SalesReceiptSlip({
     const padCount = Math.max(0, 4 - items.length);
 
     function handlePrint() {
-        const rowsHtml = items.map((item) => `
-            <tr>
-                <td class="c">${escapeHtml(item.quantity)}</td>
-                <td>${escapeHtml(item.name)}</td>
-                <td class="r">${escapeHtml(formatPeso(item.unitPrice))}</td>
-                <td class="r"><strong>${escapeHtml(formatPeso(item.lineTotal))}</strong></td>
-            </tr>
-        `).join('');
+        // Use native window.print() styled via @media print in app.css so it is
+        // 100% CSP-safe on Render production (no inline <style> iframe blocked by CSP).
+        const prevTitle = document.title;
+        document.title = `Sales Receipt ${receiptNumber}`;
+        document.body.classList.add('is-printing-receipt');
 
-        const padHtml = Array.from({ length: padCount })
-            .map(() => '<tr><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>')
-            .join('');
-
-        const paymentRows = isGcash
-            ? `<tr><td colspan="3" class="sub-lbl">Amount Paid</td><td class="r">${escapeHtml(formatPeso(paymentAmount))}</td></tr>`
-            : `<tr><td colspan="3" class="sub-lbl">Payment Received</td><td class="r">${escapeHtml(formatPeso(paymentAmount))}</td></tr>
-               <tr><td colspan="3" class="sub-lbl">Change</td><td class="r">${escapeHtml(formatPeso(changeAmount))}</td></tr>`;
-
-        const channelRow = channelLabel
-            ? `<div class="field"><span class="lbl">Channel:</span><span class="val">${escapeHtml(channelLabel)}</span></div>`
-            : '';
-
-        const refRow = isGcash && paymentReference
-            ? `<div class="field"><span class="lbl">Reference:</span><span class="val">${escapeHtml(paymentReference)}</span></div>`
-            : '';
-
-        const refundBlock = refundInfo
-            ? `<div class="refund-box">
-                 <strong>REFUNDED</strong>${refundInfo.refundedAt ? ` (${escapeHtml(refundInfo.refundedAt)})` : ''}
-                 <div>Refunded via: ${escapeHtml(refundInfo.method === 'gcash' ? 'GCash' : 'Cash')}</div>
-                 ${refundInfo.reason ? `<div>Reason: ${escapeHtml(refundInfo.reason)}</div>` : ''}
-               </div>`
-            : '';
-
-        const iframe = document.createElement('iframe');
-        iframe.style.position = 'fixed';
-        iframe.style.right = '0';
-        iframe.style.bottom = '0';
-        iframe.style.width = '0';
-        iframe.style.height = '0';
-        iframe.style.border = '0';
-        document.body.appendChild(iframe);
-
-        const doc = iframe.contentWindow.document;
-        doc.open();
-        doc.write(`<!doctype html>
-<html>
-<head>
-<meta charset="utf-8" />
-<title>Sales Receipt ${escapeHtml(receiptNumber)}</title>
-<style>
-  * { box-sizing: border-box; }
-  body { font-family: "Segoe UI", Arial, sans-serif; color: #1b2430; margin: 0; padding: 20px; background: #fff; }
-  .paper { max-width: 460px; margin: 0 auto; border: 1.5px solid #2b3a4a; padding: 16px 18px; background: #fcfbf7; }
-  .top { display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2px solid #2b3a4a; padding-bottom: 10px; margin-bottom: 10px; gap: 12px; }
-  .store { font-size: 16px; font-weight: 900; letter-spacing: 0.04em; display: block; }
-  .badge { display: inline-block; margin-top: 4px; padding: 2px 8px; border: 1px solid #2b3a4a; font-size: 10px; font-weight: 800; letter-spacing: 0.14em; }
-  .serial { text-align: right; font-family: Consolas, monospace; }
-  .no-lbl { font-size: 11px; color: #555; margin-right: 4px; }
-  .no-val { font-size: 15px; font-weight: 800; color: #c81e1e; }
-  .fields { margin-bottom: 10px; font-size: 12px; }
-  .field-row { display: flex; gap: 12px; }
-  .field { flex: 1; display: flex; gap: 6px; border-bottom: 1px solid #9aa5b1; padding: 4px 0 3px; }
-  .lbl { color: #52606d; font-weight: 600; white-space: nowrap; }
-  .val { font-weight: 600; color: #1b2430; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; border: 1.5px solid #2b3a4a; }
-  th, td { border: 1px solid #9aa5b1; padding: 5px 7px; }
-  th { background: #eef1f4; font-size: 10.5px; font-weight: 800; letter-spacing: 0.05em; text-align: left; }
-  th.r, td.r { text-align: right; white-space: nowrap; }
-  th.c, td.c { text-align: center; width: 42px; }
-  tfoot .grand td { background: #eef1f4; font-weight: 800; font-size: 13px; border-top: 1.5px solid #2b3a4a; }
-  .sub-lbl { text-align: right; color: #52606d; font-weight: 600; }
-  .refund-box { margin-top: 10px; padding: 8px 10px; border: 1px solid #c81e1e; background: #fef2f2; color: #991b1b; font-size: 11.5px; line-height: 1.45; }
-  .foot { text-align: center; font-size: 11.5px; color: #52606d; margin: 10px 0 0; font-style: italic; }
-</style>
-</head>
-<body>
-  <div class="paper">
-    <div class="top">
-      <div>
-        <span class="store">SMART-STOCK HARDWARE</span>
-        <span class="badge">SALES RECEIPT</span>
-      </div>
-      <div class="serial">
-        <span class="no-lbl">No.</span><span class="no-val">${escapeHtml(receiptNumber)}</span>
-      </div>
-    </div>
-    <div class="fields">
-      <div class="field"><span class="lbl">Date:</span><span class="val">${escapeHtml(formattedDate)}</span></div>
-      <div class="field-row">
-        <div class="field"><span class="lbl">Cashier:</span><span class="val">${escapeHtml(cashierName)}</span></div>
-        <div class="field"><span class="lbl">Payment:</span><span class="val">${escapeHtml(paymentText)}</span></div>
-      </div>
-      ${channelRow}
-      ${refRow}
-    </div>
-    <table>
-      <thead>
-        <tr>
-          <th class="c">QUANTITY</th>
-          <th>ARTICLES / ITEM</th>
-          <th class="r">UNIT PRICE</th>
-          <th class="r">AMOUNT</th>
-        </tr>
-      </thead>
-      <tbody>${rowsHtml}${padHtml}</tbody>
-      <tfoot>
-        <tr class="grand"><td colspan="3" style="text-align:right;">TOTAL AMOUNT</td><td class="r">${escapeHtml(formatPeso(totalAmount))}</td></tr>
-        ${paymentRows}
-      </tfoot>
-    </table>
-    ${refundBlock}
-    <p class="foot">Thank you for your purchase.</p>
-  </div>
-</body>
-</html>`);
-        doc.close();
-        iframe.contentWindow.focus();
-        iframe.contentWindow.print();
-        window.setTimeout(() => {
-            if (iframe.parentNode) iframe.parentNode.removeChild(iframe);
-        }, 1000);
+        const cleanup = () => {
+            document.body.classList.remove('is-printing-receipt');
+            document.title = prevTitle;
+            window.removeEventListener('afterprint', cleanup);
+        };
+        window.addEventListener('afterprint', cleanup);
+        window.print();
+        // Fallback cleanup in case afterprint does not fire
+        window.setTimeout(cleanup, 1500);
     }
 
     return (
