@@ -413,6 +413,7 @@ class InventoryController extends Controller
                 'stock_after' => $stockAfter,
                 'supplier_id' => $validated['supplier_id'],
                 'po_number' => $validated['po_number'],
+                'reference_id' => $stockIn->reference_id,
                 'note' => $validated['note'],
             ],
             'product' => $updatedProduct,
@@ -552,9 +553,6 @@ class InventoryController extends Controller
         $dupErrors = [];
         if (! $product->is_defect && Product::where('id', '!=', $product->id)->where('is_defect', false)->whereRaw('LOWER(TRIM(name)) = ?', [strtolower(trim($validated['name']))])->exists()) {
             $dupErrors['name'] = 'A product with this name already exists.';
-        }
-        if (Product::where('id', '!=', $product->id)->whereRaw('LOWER(TRIM(sku)) = ?', [strtolower(trim($validated['sku']))])->exists()) {
-            $dupErrors['sku'] = 'A product with this SKU already exists.';
         }
         if (! empty($dupErrors)) {
             throw ValidationException::withMessages($dupErrors);
@@ -757,6 +755,18 @@ public function getProducts(Request $request): JsonResponse
                     ->whereColumn('stock_ins.product_id', 'products.id')
                     ->whereNotNull('stock_ins.po_number')
                     ->where('stock_ins.po_number', '!=', '')
+                    ->orderByDesc('stock_ins.created_at')
+                    ->orderByDesc('stock_ins.id')
+                    ->limit(1);
+            },
+            'last_stock_in_reference_id' => function ($query) {
+                if (! Schema::hasColumn('stock_ins', 'reference_id')) {
+                    $query->selectRaw('NULL');
+                    return;
+                }
+                $query->select('stock_ins.reference_id')
+                    ->from('stock_ins')
+                    ->whereColumn('stock_ins.product_id', 'products.id')
                     ->orderByDesc('stock_ins.created_at')
                     ->orderByDesc('stock_ins.id')
                     ->limit(1);
@@ -1315,10 +1325,23 @@ public function getProducts(Request $request): JsonResponse
 
         $data = $request->validate([
             'status' => ['required', 'string', Rule::in(['returned_to_supplier', 'replaced', 'written_off'])],
-            'resolution_note' => ['nullable', 'string', 'max:255'],
+            'resolution_note' => [
+                'required',
+                'string',
+                'max:255',
+                'regex:/^[\p{L}\p{N}\s&\-\/\(\)\.,\':;+"]+$/u',
+            ],
+        ], [
+            'resolution_note.required' => 'Please enter a resolution note before resolving this defective PO.',
+            'resolution_note.regex' => 'Resolution note contains disallowed special characters.',
         ]);
 
-        $resolutionNote = trim((string) ($data['resolution_note'] ?? '')) ?: null;
+        $resolutionNote = trim((string) ($data['resolution_note'] ?? ''));
+        if ($resolutionNote === '') {
+            throw ValidationException::withMessages([
+                'resolution_note' => 'Please enter a resolution note before resolving this defective PO.',
+            ]);
+        }
 
         DB::transaction(function () use ($po, $user, $data, $resolutionNote) {
             // Deduct resolved units from the -DEF product row

@@ -1147,7 +1147,8 @@ export default function StockIn() {
                 || String(product.name ?? '').toLowerCase().includes(q)
                 || String(product.sku ?? '').toLowerCase().includes(q)
                 || String(product.category ?? '').toLowerCase().includes(q)
-                || String(product.last_supplier_name ?? '').toLowerCase().includes(q);
+                || String(product.last_supplier_name ?? '').toLowerCase().includes(q)
+                || String(product.last_stock_in_reference_id ?? '').toLowerCase().includes(q);
             const matchesCategory = !categoryFilter || product.category === categoryFilter;
             const matchesUnit = !unitFilter || product.receiving_unit === unitFilter;
             const matchesLevel = !levelFilter || stockStateKey(product) === levelFilter;
@@ -1728,16 +1729,18 @@ export default function StockIn() {
             stock_after: after,
             piece_delta: added,
             defect_quantity: defectQty = 0,
+            reference_id: referenceId,
         } = response.stock_in ?? {};
+        const refSuffix = referenceId ? ` [Ref: ${referenceId}]` : '';
 
         if (Number(defectQty) > 0) {
             if (Number(added) > 0) {
-                return `${name}: +${added} active stock (${before} to ${after}), ${defectQty} sorted to Defect Items`;
+                return `${name}: +${added} active stock (${before} to ${after}), ${defectQty} sorted to Defect Items${refSuffix}`;
             }
-            return `${name}: ${defectQty} defective item(s) sorted directly to Defect Items`;
+            return `${name}: ${defectQty} defective item(s) sorted directly to Defect Items${refSuffix}`;
         }
 
-        return `${response.message} — ${name}: ${before} to ${after} (+${added} pcs)`;
+        return `${response.message} — ${name}: ${before} to ${after} (+${added} pcs)${refSuffix}`;
     }
 
     async function handleReceive(event) {
@@ -1846,19 +1849,24 @@ export default function StockIn() {
     async function handleResolveDefectivePo(event) {
         event.preventDefault();
         if (!resolvePo) return;
+        const trimmedNote = resolveNote.trim();
+        if (!trimmedNote) {
+            setResolvePoError('Please enter a resolution note before resolving this defective PO.');
+            return;
+        }
         setResolvePoError(null);
         setResolvingPo(true);
         try {
             const response = await post(`/api/inventory/defective-pos/${resolvePo.id}/resolve`, {
                 status: resolveStatus,
-                resolution_note: resolveNote.trim() || null,
+                resolution_note: trimmedNote,
             });
             setToast(response?.message ?? 'Defective PO resolved.');
             setResolvePo(null);
             setResolveNote('');
             await refresh();
         } catch (err) {
-            setResolvePoError(err.message ?? 'Could not resolve defective PO.');
+            setResolvePoError(validationMessages(err)[0] ?? err.message ?? 'Could not resolve defective PO.');
         } finally {
             setResolvingPo(false);
         }
@@ -2695,14 +2703,19 @@ export default function StockIn() {
                             </select>
                         </label>
                         <label className="field">
-                            <span className="field-label">Resolution note (optional)</span>
+                            <span className="field-label">Resolution note <span className="text-danger">*</span></span>
                             <input
                                 type="text"
                                 maxLength={255}
+                                data-allow-special="true"
+                                required
                                 placeholder="e.g. Supplier replaced batch on Dec 9"
                                 value={resolveNote}
                                 disabled={resolvingPo}
-                                onChange={(e) => setResolveNote(e.target.value)}
+                                onChange={(e) => {
+                                    setResolveNote(e.target.value);
+                                    setResolvePoError(null);
+                                }}
                             />
                         </label>
                         {resolvePoError && (
@@ -2751,6 +2764,7 @@ export default function StockIn() {
                                                     onClick={() => {
                                                         setAdjustProduct(product);
                                                         setAdjustForm({ delta: '', reason: 'damaged', reason_note: '' });
+                                                        setAdjustError(null);
                                                         setAdjustError(null);
                                                     }}
                                                 >
@@ -3026,6 +3040,7 @@ export default function StockIn() {
                     onClose={() => setAdjustProduct(null)}
                 >
                     <form className="form" onSubmit={confirmBefore({ tone: 'warning', title: 'Apply stock adjustment?', description: 'The on-hand count will change and be logged in the audit trail.', confirmLabel: 'Apply' }, handleAdjust)}>
+                        {adjustError && <div className="alert alert-error">{adjustError}</div>}
                         <div className="field">
                             <span className="field-label">Product</span>
                             <div className="readonly-value readonly-static">{adjustProduct.name}</div>
@@ -3711,14 +3726,19 @@ export default function StockIn() {
                             </select>
                         </label>
                         <label className="field">
-                            <span className="field-label">Resolution note (optional)</span>
+                            <span className="field-label">Resolution note <span className="text-danger">*</span></span>
                             <input
                                 type="text"
                                 maxLength={255}
+                                data-allow-special="true"
+                                required
                                 placeholder="e.g. Supplier replaced batch on Dec 9"
                                 value={resolveNote}
                                 disabled={resolvingPo}
-                                onChange={(e) => setResolveNote(e.target.value)}
+                                onChange={(e) => {
+                                    setResolveNote(e.target.value);
+                                    setResolvePoError(null);
+                                }}
                             />
                         </label>
                         {resolvePoError && (
@@ -4148,14 +4168,19 @@ export default function StockIn() {
                             </select>
                         </label>
                         <label className="field">
-                            <span className="field-label">Resolution note (optional)</span>
+                            <span className="field-label">Resolution note <span className="text-danger">*</span></span>
                             <input
                                 type="text"
                                 maxLength={255}
+                                data-allow-special="true"
+                                required
                                 placeholder="e.g. Supplier replaced batch on Dec 9"
                                 value={resolveNote}
                                 disabled={resolvingPo}
-                                onChange={(e) => setResolveNote(e.target.value)}
+                                onChange={(e) => {
+                                    setResolveNote(e.target.value);
+                                    setResolvePoError(null);
+                                }}
                             />
                         </label>
                         {resolvePoError && (
@@ -4376,6 +4401,12 @@ export default function StockIn() {
                                         : <span className="muted">—</span>}
                                 </dd>
                             </div>
+                            {viewingStock.last_stock_in_reference_id && (
+                                <div className="activity-detail-item">
+                                    <dt>Reference ID</dt>
+                                    <dd className="mono">{viewingStock.last_stock_in_reference_id}</dd>
+                                </div>
+                            )}
                             {viewingStock.last_received_qty !== null && viewingStock.last_received_qty !== undefined && (
                                 <div className="activity-detail-item">
                                     <dt>Last Received Qty</dt>
@@ -4496,14 +4527,19 @@ export default function StockIn() {
                             </select>
                         </label>
                         <label className="field">
-                            <span className="field-label">Resolution note (optional)</span>
+                            <span className="field-label">Resolution note <span className="text-danger">*</span></span>
                             <input
                                 type="text"
                                 maxLength={255}
+                                data-allow-special="true"
+                                required
                                 placeholder="e.g. Supplier replaced batch on Dec 9"
                                 value={resolveNote}
                                 disabled={resolvingPo}
-                                onChange={(e) => setResolveNote(e.target.value)}
+                                onChange={(e) => {
+                                    setResolveNote(e.target.value);
+                                    setResolvePoError(null);
+                                }}
                             />
                         </label>
                         {resolvePoError && (

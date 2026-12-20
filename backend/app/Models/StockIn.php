@@ -5,6 +5,8 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 /**
  * StockIn model for the Smart-Stock inventory system.
@@ -52,6 +54,7 @@ class StockIn extends Model
         'user_id',
         'supplier_id',
         'po_number',
+        'reference_id',
         'quantity_received',
         'unit_of_measure',
         'unit_conversion',
@@ -60,6 +63,28 @@ class StockIn extends Model
         'stock_after',
         'note',
     ];
+
+    protected static function booted(): void
+    {
+        static::creating(function (StockIn $stockIn) {
+            if (Schema::hasColumn('stock_ins', 'reference_id') && empty($stockIn->reference_id)) {
+                $stockIn->reference_id = self::generateUniqueReferenceId();
+            }
+        });
+    }
+
+    public static function generateUniqueReferenceId(): string
+    {
+        $date = now()->format('Ymd');
+        for ($attempt = 0; $attempt < 10; $attempt++) {
+            $candidate = 'STK-' . $date . '-' . Str::upper(Str::random(6));
+            if (! self::where('reference_id', $candidate)->exists()) {
+                return $candidate;
+            }
+        }
+
+        return 'STK-' . $date . '-' . Str::upper(Str::random(10));
+    }
 
     /**
      * The attributes that should be cast.
