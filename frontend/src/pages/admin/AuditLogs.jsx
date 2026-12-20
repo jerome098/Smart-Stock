@@ -129,6 +129,7 @@ export default function AuditLogs({ scope = 'admin' }) {
     const [retentionOpen, setRetentionOpen] = useState(false);
     const [retentionModeView, setRetentionModeView] = useState(null); // null | 'automatic' | 'manual'
     const [manualDeleteDialog, setManualDeleteDialog] = useState(null); // null | { kind: 'empty' } | { kind: 'confirm', count: number }
+    const [autoSaveConfirmOpen, setAutoSaveConfirmOpen] = useState(false);
     const [checkingManualDelete, setCheckingManualDelete] = useState(false);
     const [retentionDraft, setRetentionDraft] = useState({
         enabled: false,
@@ -138,6 +139,7 @@ export default function AuditLogs({ scope = 'admin' }) {
         run_time: '01:30',
         module: 'all-pages',
     });
+    const [retentionInitialDraft, setRetentionInitialDraft] = useState(null);
     const [savingRetention, setSavingRetention] = useState(false);
     const [retentionError, setRetentionError] = useState(null);
 
@@ -210,20 +212,80 @@ export default function AuditLogs({ scope = 'admin' }) {
         loadRetention();
     }, [loadRetention]);
 
+function formatTime12h(hhmm) {
+    const raw = String(hhmm || '01:30').trim();
+    const parts = raw.split(':');
+    const h24 = Number(parts[0]);
+    const m = String(parts[1] ?? '00').padStart(2, '0');
+    if (Number.isNaN(h24) || h24 < 0 || h24 > 23) return raw;
+    const period = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+    return `${h12}:${m} ${period}`;
+}
+
+function getManilaPlusHours(hours = 5) {
+        const target = new Date(Date.now() + hours * 60 * 60 * 1000);
+        const parts = new Intl.DateTimeFormat('en-CA', {
+            timeZone: 'Asia/Manila',
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit',
+            hour: '2-digit',
+            minute: '2-digit',
+            hour12: false,
+        }).formatToParts(target);
+        const pick = (type) => parts.find((p) => p.type === type)?.value ?? '00';
+        const hour = pick('hour') === '24' ? '00' : pick('hour');
+        return {
+            date: `${pick('year')}-${pick('month')}-${pick('day')}`,
+            time: `${hour}:${pick('minute')}`,
+        };
+    }
+
     function openRetentionModal() {
+        const plus5 = getManilaPlusHours(5);
         setRetentionDraft({
             enabled: retention.enabled,
             mode: retention.mode,
             retention_days: retention.retention_days,
-            delete_before_date: retention.delete_before_date || new Date().toISOString().slice(0, 10),
-            run_time: retention.run_time || '01:30',
+            delete_before_date: plus5.date,
+            run_time: plus5.time,
             module: retention.module || 'all-pages',
         });
         setRetentionModeView(null);
         setManualDeleteDialog(null);
+        setAutoSaveConfirmOpen(false);
         setRetentionError(null);
         setRetentionOpen(true);
     }
+
+    function updateAutoDraft(updater) {
+        setRetentionDraft((cur) => {
+            const next = typeof updater === 'function' ? updater(cur) : { ...cur, ...updater };
+            if (retentionInitialDraft && !retentionInitialDraft.enabled) {
+                const fieldsChanged = (
+                    next.mode !== retentionInitialDraft.mode
+                    || Number(next.retention_days) !== Number(retentionInitialDraft.retention_days)
+                    || (next.mode === 'date' && next.delete_before_date !== retentionInitialDraft.delete_before_date)
+                    || next.run_time !== retentionInitialDraft.run_time
+                    || next.module !== retentionInitialDraft.module
+                );
+                next.enabled = fieldsChanged;
+            }
+            return next;
+        });
+    }
+
+    const hasAutoDeleteChanges = Boolean(
+        retentionInitialDraft && (
+            Boolean(retentionDraft.enabled) !== Boolean(retentionInitialDraft.enabled)
+            || retentionDraft.mode !== retentionInitialDraft.mode
+            || Number(retentionDraft.retention_days) !== Number(retentionInitialDraft.retention_days)
+            || (retentionDraft.mode === 'date' && retentionDraft.delete_before_date !== retentionInitialDraft.delete_before_date)
+            || retentionDraft.run_time !== retentionInitialDraft.run_time
+            || retentionDraft.module !== retentionInitialDraft.module
+        ),
+    );
 
     async function handleSaveRetention(runNow = false) {
         setRetentionError(null);
@@ -238,7 +300,7 @@ export default function AuditLogs({ scope = 'admin' }) {
                 mode: retentionDraft.mode,
                 retention_days: Number(retentionDraft.retention_days || 90),
                 delete_before_date: retentionDraft.mode === 'date' ? retentionDraft.delete_before_date : null,
-                run_time: retentionDraft.run_time || '01:30',
+                run_time: runNow ? '23:59' : (retentionDraft.run_time || '01:30'),
                 module: retentionDraft.module || 'all-pages',
                 run_now: runNow,
             });
@@ -257,8 +319,19 @@ export default function AuditLogs({ scope = 'admin' }) {
                 window.dispatchEvent(new CustomEvent('smartstock:audit-retention-updated', { detail: res.retention }));
             }
             setManualDeleteDialog(null);
+            setAutoSaveConfirmOpen(false);
             setRetentionOpen(false);
-            setToast(res?.message ?? 'Audit log auto-delete policy saved.');
+            const prevEnabled = Boolean(retentionInitialDraft?.enabled ?? retention.enabled);
+            const nextEnabled = Boolean(retentionDraft.enabled);
+            let toastMsg = 'Auto-delete schedule updated';
+            if (runNow) {
+                toastMsg = 'Manual deletion completed';
+            } else if (!prevEnabled && nextEnabled) {
+                toastMsg = 'Auto-delete turned on';
+            } else if (prevEnabled && !nextEnabled) {
+                toastMsg = 'Auto-delete turned off';
+            }
+            setToast(toastMsg);
             if (runNow) {
                 load(true);
             }
@@ -433,7 +506,7 @@ export default function AuditLogs({ scope = 'admin' }) {
             const prefix = isCashier ? 'smart-stock-my-audit-logs' : 'smart-stock-audit-logs';
             XLSX.writeFile(workbook, `${prefix}-${stamp}.xlsx`);
             setExportModalOpen(false);
-            setToast(`Exported ${rows.length} audit ${rows.length === 1 ? 'entry' : 'entries'} to Excel.`);
+            setToast('Audit logs exported');
         } catch (err) {
             setExportModalError(err.message ?? 'Could not export audit logs.');
         } finally {
@@ -650,7 +723,7 @@ export default function AuditLogs({ scope = 'admin' }) {
                                     onClick={openRetentionModal}
                                     aria-label="Audit Log Auto-Delete"
                                     title={retention.enabled
-                                        ? `Auto-Delete Active (${retention.mode === 'date' && retention.delete_before_date ? `≤ ${retention.delete_before_date}` : `> ${retention.retention_days} days`} at ${retention.run_time || '01:30'})`
+                                        ? `Auto-Delete Active (${retention.mode === 'date' && retention.delete_before_date ? `on or before ${retention.delete_before_date}` : `older than ${retention.retention_days} days`} at ${formatTime12h(retention.run_time || '01:30')})`
                                         : 'Audit Log Auto-Delete'}
                                 >
                                     <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -864,7 +937,7 @@ export default function AuditLogs({ scope = 'admin' }) {
                     titleIcon={MODAL_INFO_ICON}
                     titleTip="Set up automatic deletion or delete old audit logs right now."
                     className="modal-backup-unified"
-                    loading={savingRetention && !manualDeleteDialog}
+                    loading={savingRetention && !manualDeleteDialog && !autoSaveConfirmOpen}
                     onClose={() => !savingRetention && setRetentionOpen(false)}
                 >
                     {retentionModeView === null ? (
@@ -874,7 +947,18 @@ export default function AuditLogs({ scope = 'admin' }) {
                                     type="button"
                                     className="backup-choice-card"
                                     onClick={() => {
+                                        const plus5 = getManilaPlusHours(5);
+                                        const nextDraft = {
+                                            enabled: retention.enabled,
+                                            mode: retention.mode,
+                                            retention_days: retention.retention_days,
+                                            delete_before_date: plus5.date,
+                                            run_time: plus5.time,
+                                            module: retention.module || 'all-pages',
+                                        };
                                         setRetentionError(null);
+                                        setRetentionDraft(nextDraft);
+                                        setRetentionInitialDraft(nextDraft);
                                         setRetentionModeView('automatic');
                                     }}
                                 >
@@ -888,8 +972,8 @@ export default function AuditLogs({ scope = 'admin' }) {
                                     <span className="backup-stat-desc">
                                         {retention.enabled
                                             ? (retention.mode === 'date' && retention.delete_before_date
-                                                ? `Scheduled ≤ ${retention.delete_before_date} at ${retention.run_time || '01:30'}.`
-                                                : `Scheduled > ${retention.retention_days} days at ${retention.run_time || '01:30'}.`)
+                                                ? `On or before ${retention.delete_before_date} at ${formatTime12h(retention.run_time || '01:30')}.`
+                                                : `Older than ${retention.retention_days} days at ${formatTime12h(retention.run_time || '01:30')}.`)
                                             : 'Delete old audit logs automatically on a schedule.'}
                                     </span>
                                     <span className={`pill ${retention.enabled ? 'pill-ok' : 'pill-neutral'}`}>
@@ -902,6 +986,11 @@ export default function AuditLogs({ scope = 'admin' }) {
                                     className="backup-choice-card"
                                     onClick={() => {
                                         setRetentionError(null);
+                                        setRetentionDraft((cur) => ({
+                                            ...cur,
+                                            mode: 'date',
+                                            delete_before_date: isoDateOffset(0),
+                                        }));
                                         setRetentionModeView('manual');
                                     }}
                                 >
@@ -936,7 +1025,13 @@ export default function AuditLogs({ scope = 'admin' }) {
                             className="form backup-step-form"
                             onSubmit={(e) => {
                                 e.preventDefault();
-                                handleSaveRetention(false);
+                                setRetentionError(null);
+                                if (retentionDraft.mode === 'date' && !retentionDraft.delete_before_date) {
+                                    setRetentionError('Please choose a cutoff date.');
+                                    return;
+                                }
+                                if (!hasAutoDeleteChanges) return;
+                                setAutoSaveConfirmOpen(true);
                             }}
                         >
                             <div className="backup-step-fields">
@@ -958,8 +1053,10 @@ export default function AuditLogs({ scope = 'admin' }) {
                                         aria-checked={retentionDraft.enabled}
                                         aria-label="Toggle Audit Log Auto-Delete"
                                         className={`dev-switch${retentionDraft.enabled ? ' is-on' : ''}`}
-                                        disabled={savingRetention}
-                                        onClick={() => setRetentionDraft((cur) => ({ ...cur, enabled: !cur.enabled }))}
+                                        onClick={() => {
+                                            if (savingRetention || autoSaveConfirmOpen) return;
+                                            setRetentionDraft((cur) => ({ ...cur, enabled: !cur.enabled }));
+                                        }}
                                     />
                                 </div>
 
@@ -971,11 +1068,21 @@ export default function AuditLogs({ scope = 'admin' }) {
                                         </span>
                                         <select
                                             value={retentionDraft.mode}
-                                            disabled={savingRetention}
-                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, mode: e.target.value }))}
+                                            onChange={(e) => {
+                                                if (savingRetention || autoSaveConfirmOpen) return;
+                                                const nextMode = e.target.value;
+                                                const plus5 = getManilaPlusHours(5);
+                                                updateAutoDraft((cur) => ({
+                                                    ...cur,
+                                                    mode: nextMode,
+                                                    delete_before_date: nextMode === 'date'
+                                                        ? (retentionInitialDraft?.delete_before_date || plus5.date)
+                                                        : cur.delete_before_date,
+                                                }));
+                                            }}
                                         >
-                                            <option value="days">Log Age (By days)</option>
                                             <option value="date">Exact Date (On or before)</option>
+                                            <option value="days">Log Age (By days)</option>
                                         </select>
                                     </label>
 
@@ -987,8 +1094,10 @@ export default function AuditLogs({ scope = 'admin' }) {
                                             </span>
                                             <select
                                                 value={String(retentionDraft.retention_days)}
-                                                disabled={savingRetention}
-                                                onChange={(e) => setRetentionDraft((cur) => ({ ...cur, retention_days: Number(e.target.value) }))}
+                                                onChange={(e) => {
+                                                    if (savingRetention || autoSaveConfirmOpen) return;
+                                                    updateAutoDraft((cur) => ({ ...cur, retention_days: Number(e.target.value) }));
+                                                }}
                                             >
                                                 <option value="7">7 days</option>
                                                 <option value="14">14 days</option>
@@ -1008,8 +1117,10 @@ export default function AuditLogs({ scope = 'admin' }) {
                                             <input
                                                 type="date"
                                                 value={retentionDraft.delete_before_date}
-                                                disabled={savingRetention}
-                                                onChange={(e) => setRetentionDraft((cur) => ({ ...cur, delete_before_date: e.target.value }))}
+                                                onChange={(e) => {
+                                                    if (savingRetention || autoSaveConfirmOpen) return;
+                                                    updateAutoDraft((cur) => ({ ...cur, delete_before_date: e.target.value }));
+                                                }}
                                             />
                                         </label>
                                     )}
@@ -1023,8 +1134,10 @@ export default function AuditLogs({ scope = 'admin' }) {
                                         </span>
                                         <select
                                             value={retentionDraft.module}
-                                            disabled={savingRetention}
-                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, module: e.target.value }))}
+                                            onChange={(e) => {
+                                                if (savingRetention || autoSaveConfirmOpen) return;
+                                                updateAutoDraft((cur) => ({ ...cur, module: e.target.value }));
+                                            }}
                                         >
                                             <option value="all-pages">All Pages (Clear All Data)</option>
                                             <option value="all">All Audit Logs</option>
@@ -1047,8 +1160,10 @@ export default function AuditLogs({ scope = 'admin' }) {
                                         <input
                                             type="time"
                                             value={retentionDraft.run_time}
-                                            disabled={savingRetention}
-                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, run_time: e.target.value }))}
+                                            onChange={(e) => {
+                                                if (savingRetention || autoSaveConfirmOpen) return;
+                                                updateAutoDraft((cur) => ({ ...cur, run_time: e.target.value }));
+                                            }}
                                             required
                                         />
                                     </label>
@@ -1063,8 +1178,8 @@ export default function AuditLogs({ scope = 'admin' }) {
                                 <button
                                     type="button"
                                     className="btn btn-ghost"
-                                    disabled={savingRetention}
                                     onClick={() => {
+                                        if (savingRetention || autoSaveConfirmOpen) return;
                                         setRetentionError(null);
                                         setRetentionModeView(null);
                                     }}
@@ -1074,9 +1189,9 @@ export default function AuditLogs({ scope = 'admin' }) {
                                 <button
                                     type="submit"
                                     className="btn btn-primary"
-                                    disabled={savingRetention}
+                                    disabled={!hasAutoDeleteChanges}
                                 >
-                                    {savingRetention ? 'Saving…' : 'Save'}
+                                    Save
                                 </button>
                             </div>
                         </form>
@@ -1098,7 +1213,7 @@ export default function AuditLogs({ scope = 'admin' }) {
                                         mode: retentionDraft.mode,
                                         retention_days: Number(retentionDraft.retention_days || 90),
                                         delete_before_date: retentionDraft.mode === 'date' ? retentionDraft.delete_before_date : '',
-                                        run_time: retentionDraft.run_time || '23:59',
+                                        run_time: '23:59',
                                         module: retentionDraft.module || 'all-pages',
                                     });
                                     const matchCount = Number(preview?.pending_count ?? 0);
@@ -1123,10 +1238,17 @@ export default function AuditLogs({ scope = 'admin' }) {
                                         </span>
                                         <select
                                             value={retentionDraft.mode}
-                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, mode: e.target.value }))}
+                                            onChange={(e) => {
+                                                const nextMode = e.target.value;
+                                                setRetentionDraft((cur) => ({
+                                                    ...cur,
+                                                    mode: nextMode,
+                                                    delete_before_date: nextMode === 'date' ? isoDateOffset(0) : cur.delete_before_date,
+                                                }));
+                                            }}
                                         >
-                                            <option value="days">Log Age (By days)</option>
                                             <option value="date">Exact Date (On or before)</option>
+                                            <option value="days">Log Age (By days)</option>
                                         </select>
                                     </label>
 
@@ -1168,7 +1290,7 @@ export default function AuditLogs({ scope = 'admin' }) {
                                     <label className="field">
                                         <span className="field-label label-with-tip">
                                             Delete type <span className="text-danger">*</span>
-                                            <InfoTip text="Choose All Audit Logs or select a specific page to delete logs from." />
+                                            <InfoTip text="Choose All Pages (Clear All Data), All Audit Logs, or select a specific page to delete records from." />
                                         </span>
                                         <select
                                             value={retentionDraft.module}
@@ -1185,19 +1307,6 @@ export default function AuditLogs({ scope = 'admin' }) {
                                             <option value="users">Users</option>
                                             <option value="backups">Backups</option>
                                         </select>
-                                    </label>
-
-                                    <label className="field">
-                                        <span className="field-label label-with-tip">
-                                            Time (Manila) <span className="text-danger">*</span>
-                                            <InfoTip text="Manila time for scheduled auto-delete or cutoff time when using Exact Date." />
-                                        </span>
-                                        <input
-                                            type="time"
-                                            value={retentionDraft.run_time}
-                                            onChange={(e) => setRetentionDraft((cur) => ({ ...cur, run_time: e.target.value }))}
-                                            required
-                                        />
                                     </label>
                                 </div>
 
@@ -1228,6 +1337,58 @@ export default function AuditLogs({ scope = 'admin' }) {
                         </form>
                     )}
                 </Modal>
+
+                {autoSaveConfirmOpen && (
+                    <div
+                        className="capacity-stacked-backdrop"
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="audit-auto-save-title"
+                        onClick={(e) => {
+                            if (!savingRetention && e.target === e.currentTarget) {
+                                setAutoSaveConfirmOpen(false);
+                            }
+                        }}
+                    >
+                        <div className="capacity-stacked-modal">
+                            <span className="capacity-stacked-icon" aria-hidden="true">
+                                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                    <circle cx="12" cy="12" r="10" />
+                                    <line x1="12" y1="16" x2="12" y2="12" />
+                                    <line x1="12" y1="8" x2="12.01" y2="8" />
+                                </svg>
+                            </span>
+                            <h4 id="audit-auto-save-title" className="capacity-stacked-title">
+                                {retentionDraft.enabled ? 'Save auto-delete schedule?' : 'Turn off auto-delete?'}
+                            </h4>
+                            <p className="capacity-stacked-desc">
+                                {retentionDraft.enabled
+                                    ? (retentionDraft.mode === 'date'
+                                        ? `Automatic delete will run on ${retentionDraft.delete_before_date} at ${formatTime12h(retentionDraft.run_time)} (Manila) and turn off after.`
+                                        : `Automatic delete will delete records older than ${retentionDraft.retention_days} days at ${formatTime12h(retentionDraft.run_time)} (Manila) and turn off after.`)
+                                    : 'Scheduled automatic delete will be turned off.'}
+                            </p>
+                            <div className="modal-actions modal-actions-center">
+                                <button
+                                    type="button"
+                                    className="btn btn-ghost"
+                                    disabled={savingRetention}
+                                    onClick={() => setAutoSaveConfirmOpen(false)}
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    type="button"
+                                    className="btn btn-primary"
+                                    disabled={savingRetention}
+                                    onClick={() => handleSaveRetention(false)}
+                                >
+                                    {savingRetention ? 'Saving…' : 'Confirm'}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
 
                 {manualDeleteDialog && (
                     <div
