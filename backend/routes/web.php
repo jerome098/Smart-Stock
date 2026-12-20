@@ -12,6 +12,7 @@ use App\Http\Controllers\SupplierController;
 use App\Http\Controllers\SystemResetController;
 use App\Http\Controllers\TransactionSuggestionController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\Auth\ApiTokenController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Middleware\EnsureTokenCanAccess;
 use App\Http\Middleware\EnsureUserIsAdmin;
@@ -66,6 +67,9 @@ Route::get('/login', fn () => response()->json(['message' => 'Unauthenticated.']
 Route::post('/api/auth/login', [AuthController::class, 'apiLogin'])
     ->name('api.auth.login')
     ->middleware('throttle:login');
+Route::post('/api/auth/token', [ApiTokenController::class, 'issue'])
+    ->name('api.auth.token.issue')
+    ->middleware('throttle:login');
 Route::post('/api/auth/forgot-password', [AuthController::class, 'apiForgotPassword'])
     ->name('api.auth.forgot-password')
     ->middleware('throttle:login');
@@ -85,6 +89,14 @@ Route::get('/api/public/stats', [DashboardController::class, 'publicStats'])->na
 // Authenticated API (Browser Session Cookie OR Sanctum Bearer Token)
 // ------------------------------------------------------------------
 Route::middleware(['auth:sanctum', EnsureTokenCanAccess::class, EnsureAccountSetupComplete::class])->group(function () {
+    Route::get('/api/auth/tokens', [ApiTokenController::class, 'index'])
+        ->name('api.auth.tokens.index')
+        ->middleware(EnsureUserIsAdmin::class);
+    Route::delete('/api/auth/tokens/{id}', [ApiTokenController::class, 'destroy'])
+        ->where('id', '[0-9]{1,18}')
+        ->name('api.auth.tokens.destroy')
+        ->middleware(EnsureUserIsAdmin::class);
+
     // API routes — read-only for cashier, write ops admin-only per BRD
     Route::post('/api/inventory/add', [InventoryController::class, 'store'])->name('inventory.add')->middleware(EnsureUserIsAdmin::class);
     Route::put('/api/inventory/update', [InventoryController::class, 'updateProduct'])->name('inventory.update.product')->middleware(EnsureUserIsAdmin::class);
