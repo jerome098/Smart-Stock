@@ -6,6 +6,7 @@ import InfoTip from '../../components/InfoTip.jsx';
 import Tooltip from '../../components/Tooltip.jsx';
 import { FieldError, Toast } from '../../components/Feedback.jsx';
 import MessageDialog from '../../components/MessageDialog.jsx';
+import { CapacityCleanupModal, CapacityMenuButton } from '../../components/CapacityGuard.jsx';
 import SampleDataModal from '../../components/SampleDataModal.jsx';
 import DevOnly from '../../components/DevOnly.jsx';
 import { useDevMode } from '../../lib/devMode.js';
@@ -364,6 +365,7 @@ export default function Products() {
 
     // Export Products modal state (mirrors Run Backup Now modal)
     const [exportModalOpen, setExportModalOpen] = useState(false);
+    const [capacityCleanupOpen, setCapacityCleanupOpen] = useState(false);
     const [exportFormat, setExportFormat] = useState('');
     const [exportScope, setExportScope] = useState('');
     const [exportRange, setExportRange] = useState('');
@@ -1933,6 +1935,23 @@ export default function Products() {
                         </button>
                     </div>
 
+                    <section className="card panel panel-add">
+                        <header className="panel-head">
+                            <div>
+                                <h3>Export Products</h3>
+                                <p>Download your product catalog and current stock levels as a file.</p>
+                            </div>
+                            <button
+                                type="button"
+                                className="btn btn-primary"
+                                onClick={openExportModal}
+                                disabled={products.length === 0}
+                            >
+                                Export Products
+                            </button>
+                        </header>
+                    </section>
+
                     <section className="card padded">
                         <div className="filter-head">
                             <div>
@@ -2032,14 +2051,11 @@ export default function Products() {
                                 <p className="muted">{activeTabMeta.description}</p>
                             </div>
                             <div className="head-actions">
-                                <button
-                                    type="button"
-                                    className="btn btn-primary"
-                                    onClick={openExportModal}
-                                    disabled={products.length === 0}
-                                >
-                                    Export Products
-                                </button>
+                                <CapacityMenuButton
+                                    label="Products"
+                                    count={products.length}
+                                    onOpenCleanup={() => setCapacityCleanupOpen(true)}
+                                />
                                 <div className="activity-options" ref={productsOptionsRef}>
                                 <button
                                     type="button"
@@ -2988,7 +3004,7 @@ export default function Products() {
                                 </dd>
                             </div>
                             {(viewingProduct.last_supplier_name || viewingProduct.last_supplier_active === false) && (
-                                <div className="activity-detail-item detail-grid-full">
+                                <div className="activity-detail-item">
                                     <dt>Supplier</dt>
                                     <dd>
                                         {viewingProduct.last_supplier_active === false ? (
@@ -3000,6 +3016,10 @@ export default function Products() {
                                     </dd>
                                 </div>
                             )}
+                            <div className="activity-detail-item">
+                                <dt>PO Number</dt>
+                                <dd className="mono">{viewingProduct.last_po_number || '—'}</dd>
+                            </div>
                         </dl>
                         <div className="modal-actions modal-actions-center">
                             <button type="button" className="btn btn-ghost" onClick={() => setViewingProduct(null)}>
@@ -3268,6 +3288,17 @@ export default function Products() {
                     onClose={() => setExportModalError(null)}
                 />
             )}
+
+            <CapacityCleanupModal
+                open={capacityCleanupOpen}
+                module="products"
+                label="Products"
+                count={products.length}
+                onClose={() => setCapacityCleanupOpen(false)}
+                onCleaned={async () => {
+                    await refresh();
+                }}
+            />
         </div>
     );
 }
