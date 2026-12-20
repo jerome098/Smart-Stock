@@ -283,7 +283,7 @@ export default function PosRecentActivity({ refreshKey = 0, channel = 'admin' })
                             Sale details
                         </span>
                     )}
-                    className="modal-activity"
+                    className="modal-activity modal-sale-activity-auto"
                     noClose
                     onClose={() => setDetail(null)}
                 >

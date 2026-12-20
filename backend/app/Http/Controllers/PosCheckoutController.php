@@ -7,6 +7,7 @@ use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Services\ActivityLogger;
 use App\Services\BrevoMailer;
+use App\Services\CapacityLimitService;
 use App\Services\XenditGcashService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -199,6 +200,10 @@ class PosCheckoutController extends Controller
         $user = $this->currentUser();
         if (! $user) {
             return response()->json(['message' => 'Authentication required.'], 401);
+        }
+
+        if ($limitResp = CapacityLimitService::limitExceededResponse('transactions')) {
+            return $limitResp;
         }
 
         try {

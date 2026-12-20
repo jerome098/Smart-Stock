@@ -4,11 +4,14 @@ import { usePageLoadbar } from './PageLoadbar.jsx';
 import { useNavigate } from 'react-router-dom';
 import Modal from './Modal.jsx';
 import MessageDialog from './MessageDialog.jsx';
+import SalesReceiptSlip from './SalesReceiptSlip.jsx';
+import { CapacityCleanupModal, CAPACITY_LIMIT, isCapacityLimitError } from './CapacityGuard.jsx';
 import PosRecentActivity from './PosRecentActivity.jsx';
 import Alert, { Toast } from './Feedback.jsx';
 import { get, post, validationMessages } from '../lib/api.js';
 import { formatPeso } from '../lib/format.js';
 import { notifyConnectedNav } from '../lib/navBadges.js';
+import { useAuth } from '../auth/AuthContext.jsx';
 import { useDevMode } from '../lib/devMode.js';
 
 const QUICK_CASH = [20, 50, 100];
@@ -35,6 +38,7 @@ function receiptNo(saleId) {
  */
 export default function PosTerminal({ channel = 'cashier' }) {
     const isAdmin = channel === 'admin';
+    const { user } = useAuth();
     const devMode = useDevMode();
     const navigate = useNavigate();
 
@@ -62,6 +66,8 @@ export default function PosTerminal({ channel = 'cashier' }) {
     const [gcashSession, setGcashSession] = useState(null);
     const [gcashError, setGcashError] = useState(null);
     const [posNotice, setPosNotice] = useState(null);
+    const [capacityCleanupOpen, setCapacityCleanupOpen] = useState(false);
+    const [capacityCount, setCapacityCount] = useState(CAPACITY_LIMIT);
     const [toast, setToast] = useState(null);
 
     // Transient "+N"/"-N" badges keyed by product id (same idea as the Products
@@ -387,6 +393,8 @@ export default function PosTerminal({ channel = 'cashier' }) {
                 channel: response.channel ?? channel,
                 paymentMethod: response.payment_method ?? 'cash',
                 paymentReference: response.payment_reference ?? null,
+                cashier: user?.name || (isAdmin ? 'Administrator' : 'Cashier'),
+                createdAt: new Date().toISOString(),
                 items: cart.map((line) => ({
                     name: line.product.name,
                     sku: line.product.sku,
@@ -407,6 +415,21 @@ export default function PosTerminal({ channel = 'cashier' }) {
             if (err.status === 401) {
                 navigate('/login', { replace: true });
 
+                return;
+            }
+
+            if (isCapacityLimitError(err)) {
+                const curr = err?.payload?.current ?? CAPACITY_LIMIT;
+                if (isAdmin) {
+                    setCapacityCount(curr);
+                    setCapacityCleanupOpen(true);
+                } else {
+                    setPosNotice({
+                        tone: 'warning',
+                        title: 'Transaction capacity reached',
+                        description: 'Transactions have reached the 500-record capacity limit. Please ask the Store Admin to back up and clean up old records.',
+                    });
+                }
                 return;
             }
 
@@ -549,6 +572,8 @@ export default function PosTerminal({ channel = 'cashier' }) {
                         channel: res.channel ?? channel,
                         paymentMethod: 'gcash',
                         paymentReference: res.payment_reference ?? gcashSession.invoiceId,
+                        cashier: user?.name || (isAdmin ? 'Administrator' : 'Cashier'),
+                        createdAt: new Date().toISOString(),
                         items: snapshot,
                         total: res.total_amount,
                         payment: res.payment_amount,
@@ -1324,87 +1349,29 @@ export default function PosTerminal({ channel = 'cashier' }) {
                     titleIcon={
                         <span className="modal-title-icon" aria-hidden="true">
                             <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <circle cx="12" cy="12" r="9" />
-                                <path d="M12 11v5M12 8h.01" />
+                                <path d="M4 3h16v18l-2.5-1.5L15 21l-3-1.5L9 21l-2.5-1.5L4 21V3z" />
+                                <path d="M8 8h8M8 12h8M8 16h5" />
                             </svg>
                         </span>
                     }
                     className="modal-receipt"
+                    noClose
                     onClose={finalizeSaleUi}
                 >
-                    <div className="receipt">
-                        <dl className="receipt-dl">
-                            <div className="receipt-dl-row">
-                                <dt>Payment method</dt>
-                                <dd><strong>{receipt.paymentMethod === 'gcash' ? 'GCash (Online)' : 'Cash'}</strong></dd>
-                            </div>
-                            <div className="receipt-dl-row">
-                                <dt>Receipt</dt>
-                                <dd><strong className="mono">{receiptNo(receipt.saleId)}</strong></dd>
-                            </div>
-                            {receipt.paymentMethod === 'gcash' && receipt.paymentReference && (
-                                <div className="receipt-dl-row">
-                                    <dt>Reference</dt>
-                                    <dd><span className="mono receipt-ref">{receipt.paymentReference}</span></dd>
-                                </div>
-                            )}
-                        </dl>
-
-                        <div className="receipt-divider" role="separator" aria-hidden="true" />
-
-                        <dl className="receipt-dl">
-                            <div className="receipt-dl-row receipt-dl-items">
-                                <dt>Items</dt>
-                                <dd>
-                                    <ul className="receipt-dl-list">
-                                        {receipt.items.map((item, index) => (
-                                            <li key={index}>
-                                                <span className="receipt-dl-item-name">
-                                                    {item.name}
-                                                    <small className="muted"> ×{item.quantity}</small>
-                                                </span>
-                                                <span className="receipt-dl-item-price">
-                                                    {formatPeso(item.lineTotal)}
-                                                </span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                </dd>
-                            </div>
-                        </dl>
-
-                        <div className="receipt-divider" role="separator" aria-hidden="true" />
-
-                        <dl className="receipt-dl">
-                            <div className="receipt-dl-row">
-                                <dt>Total</dt>
-                                <dd><strong>{formatPeso(receipt.total)}</strong></dd>
-                            </div>
-                            {receipt.paymentMethod === 'gcash' ? (
-                                <div className="receipt-dl-row receipt-dl-emphasis">
-                                    <dt>Amount paid</dt>
-                                    <dd><strong>{formatPeso(receipt.payment)}</strong></dd>
-                                </div>
-                            ) : (
-                                <>
-                                    <div className="receipt-dl-row">
-                                        <dt>Payment</dt>
-                                        <dd><strong>{formatPeso(receipt.payment)}</strong></dd>
-                                    </div>
-                                    <div className="receipt-dl-row receipt-dl-emphasis">
-                                        <dt>Change</dt>
-                                        <dd><strong>{formatPeso(receipt.change)}</strong></dd>
-                                    </div>
-                                </>
-                            )}
-                        </dl>
-
-                        <div className="modal-actions modal-actions-center">
-                            <button type="button" className="btn btn-primary" onClick={dismissReceipt}>
-                                Done
-                            </button>
-                        </div>
-                    </div>
+                    <SalesReceiptSlip
+                        receiptNumber={receiptNo(receipt.saleId)}
+                        dateText={receipt.createdAt}
+                        cashierName={receipt.cashier || (isAdmin ? 'Administrator' : 'Cashier')}
+                        paymentMethod={receipt.paymentMethod}
+                        paymentReference={receipt.paymentReference}
+                        items={receipt.items}
+                        totalAmount={receipt.total}
+                        paymentAmount={receipt.payment}
+                        changeAmount={receipt.change}
+                        closeLabel="Done"
+                        closeVariant="primary"
+                        onClose={dismissReceipt}
+                    />
                 </Modal>
             )}
 
@@ -1521,6 +1488,22 @@ export default function PosTerminal({ channel = 'cashier' }) {
                 <Toast tone="success" onClose={() => setToast(null)}>
                     {toast}
                 </Toast>
+            )}
+
+            {isAdmin && (
+                <CapacityCleanupModal
+                    open={capacityCleanupOpen}
+                    module="transactions"
+                    label="Transactions"
+                    count={capacityCount}
+                    onClose={() => setCapacityCleanupOpen(false)}
+                    onCleaned={(res) => {
+                        setToast(res?.message || 'Old transactions cleaned up after backup.');
+                        if (res?.status?.current != null) {
+                            setCapacityCount(res.status.current);
+                        }
+                    }}
+                />
             )}
         </div>
     );
