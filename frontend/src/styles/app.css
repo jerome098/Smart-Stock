@@ -5402,6 +5402,115 @@ body:has(.app-shell) .modal.modal-sale-activity-auto .activity-detail-changes li
     margin-top: 2px;
 }
 
+/* CSP-safe native print layout for SalesReceiptSlip (works identically on Local and Render) */
+@media print {
+    body.is-printing-receipt {
+        background: #ffffff !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+    }
+
+    body.is-printing-receipt * {
+        visibility: hidden !important;
+    }
+
+    body.is-printing-receipt .modal-overlay:has(.modal-receipt),
+    body.is-printing-receipt .modal-receipt,
+    body.is-printing-receipt .modal-receipt .modal-body,
+    body.is-printing-receipt .modal-receipt .receipt-paper-wrap,
+    body.is-printing-receipt .modal-receipt .receipt-paper,
+    body.is-printing-receipt .modal-receipt .receipt-paper * {
+        visibility: visible !important;
+    }
+
+    body.is-printing-receipt .modal-overlay:has(.modal-receipt) {
+        position: static !important;
+        background: transparent !important;
+        padding: 16px !important;
+        display: block !important;
+        overflow: visible !important;
+    }
+
+    body.is-printing-receipt .modal-receipt {
+        position: static !important;
+        width: 100% !important;
+        max-width: 520px !important;
+        min-width: 0 !important;
+        max-height: none !important;
+        margin: 0 auto !important;
+        padding: 0 !important;
+        border: 0 !important;
+        box-shadow: none !important;
+        background: transparent !important;
+        overflow: visible !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .modal-head,
+    body.is-printing-receipt .modal-receipt .receipt-slip-actions {
+        display: none !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .modal-body {
+        padding: 0 !important;
+        overflow: visible !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .receipt-paper {
+        background: #fcfbf7 !important;
+        color: #1b2430 !important;
+        border: 1.5px solid #2b3a4a !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .receipt-paper-top {
+        border-bottom-color: #2b3a4a !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .receipt-paper-no {
+        color: #c81e1e !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .receipt-paper-label,
+    body.is-printing-receipt .modal-receipt .receipt-paper-no-label,
+    body.is-printing-receipt .modal-receipt .receipt-paper-total-sub,
+    body.is-printing-receipt .modal-receipt .receipt-paper-footer {
+        color: #52606d !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .receipt-paper-field {
+        border-bottom-color: #9aa5b1 !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .receipt-paper-table-wrap,
+    body.is-printing-receipt .modal-receipt .receipt-paper-table-wrap.is-scrollable {
+        max-height: none !important;
+        overflow: visible !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .receipt-paper-table {
+        border-color: #2b3a4a !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .receipt-paper-table th,
+    body.is-printing-receipt .modal-receipt .receipt-paper-table td {
+        border-color: #9aa5b1 !important;
+        color: #1b2430 !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .receipt-paper-table thead th,
+    body.is-printing-receipt .modal-receipt .receipt-paper-table tfoot tr.receipt-paper-grand td {
+        background: #eef1f4 !important;
+        color: #1b2430 !important;
+    }
+
+    body.is-printing-receipt .modal-receipt .receipt-paper-table .col-item {
+        white-space: normal !important;
+    }
+}
+
 /* --------------------------------------------------------------------------
    Responsive
    -------------------------------------------------------------------------- */
