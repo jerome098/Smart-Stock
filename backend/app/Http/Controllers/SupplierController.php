@@ -6,6 +6,7 @@ use App\Models\Product;
 use App\Models\StockIn;
 use App\Models\Supplier;
 use App\Services\ActivityLogger;
+use App\Services\CapacityLimitService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -39,6 +40,10 @@ class SupplierController extends Controller
         $user = $this->currentUser();
         if (! $user) {
             return response()->json(['message' => 'Authentication required.'], 401);
+        }
+
+        if ($limitResp = CapacityLimitService::limitExceededResponse('suppliers')) {
+            return $limitResp;
         }
 
         $validated = $request->validate([

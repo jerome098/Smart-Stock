@@ -293,7 +293,7 @@ class HardwareValidator
                 'is_hardware' => false,
                 'explicit_non_hardware' => true,
                 'confident_hardware' => false,
-                'rejection_reason' => "\"{$trimmed}\" is not hardware equipment or a construction supply. Only hardware products are allowed.",
+                'rejection_reason' => 'Invalid product name.',
                 'category' => '',
                 'receiving_unit' => 'piece',
                 'spec_value' => '',

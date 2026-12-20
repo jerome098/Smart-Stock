@@ -16,6 +16,14 @@ import {
 import Modal from '../../components/Modal.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import MessageDialog from '../../components/MessageDialog.jsx';
+import {
+    CapacityCleanupModal,
+    CapacityMenuButton,
+    CapacityThresholdDialog,
+    CAPACITY_LIMIT,
+    getCapacityLevel,
+    isCapacityLimitError,
+} from '../../components/CapacityGuard.jsx';
 import SampleDataModal from '../../components/SampleDataModal.jsx';
 import DevOnly from '../../components/DevOnly.jsx';
 import Tooltip from '../../components/Tooltip.jsx';
@@ -423,6 +431,32 @@ const EMPTY_ADD_FORM = {
 
 const PRODUCTS_PER_PAGE = 6;
 
+function generateRandomPoNumber() {
+    const year = new Date().getFullYear();
+    const rand = Math.floor(100 + Math.random() * 900);
+    return `PO-${year}-${rand}`;
+}
+
+function formatPoNumberInput(raw, prev = '') {
+    const isDeleting = String(raw).length < String(prev).length;
+    const stripped = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (!stripped) return '';
+    const match = stripped.match(/^([A-Z]{1,4})(\d*)$/);
+    if (match) {
+        const [, prefix, digits] = match;
+        if (!digits) return prefix;
+        if (digits.length <= 4) {
+            return `${prefix}-${digits}`;
+        }
+        return `${prefix}-${digits.slice(0, 4)}-${digits.slice(4, 10)}`;
+    }
+    if (/^\d+$/.test(stripped)) {
+        if (stripped.length <= 4) return stripped;
+        return `${stripped.slice(0, 4)}-${stripped.slice(4, 10)}`;
+    }
+    return isDeleting ? String(raw).toUpperCase() : String(raw).toUpperCase().replace(/[^A-Z0-9-]/g, '');
+}
+
 const STOCK_TABS = [
     {
         key: 'receive',
@@ -601,6 +635,8 @@ export default function StockIn() {
     // button. SKU + Category hints show up as ghost placeholders while the
     // product name is typed; they are never labelled in the UI.
     const [addOpen, setAddOpen] = useState(false);
+    const [capacityCleanupOpen, setCapacityCleanupOpen] = useState(false);
+    const [capacityPrompt, setCapacityPrompt] = useState(null);
     const [addForm, setAddForm] = useState(EMPTY_ADD_FORM);
     const [addSubmitting, setAddSubmitting] = useState(false);
     const [addAttempted, setAddAttempted] = useState(false);
@@ -622,6 +658,10 @@ export default function StockIn() {
     const [selectedExistingId, setSelectedExistingId] = useState(null);
     const [nameDropdownOpen, setNameDropdownOpen] = useState(false);
     const [activeSuggestIndex, setActiveSuggestIndex] = useState(-1);
+    const pickedSuggestionRef = useRef('');
+    const aiNameCacheRef = useRef(new Map());
+    const aiNameTimerRef = useRef(null);
+    const [aiNameSuggestions, setAiNameSuggestions] = useState([]);
     const [hardwareError, setHardwareError] = useState(null);
     const [showAllUnits, setShowAllUnits] = useState(false);
     const [showAllCategories, setShowAllCategories] = useState(false);
@@ -851,10 +891,68 @@ export default function StockIn() {
         });
     }, [addOpen, matchedExistingProduct]);
 
-    const autocompleteOptions = useMemo(
-        () => buildProductAutocomplete(addForm.name, products, RECEIVING_UNIT_OPTIONS, 8),
-        [addForm.name, products],
-    );
+    const autocompleteOptions = useMemo(() => {
+        const localCatalog = buildProductAutocomplete(addForm.name, [], RECEIVING_UNIT_OPTIONS, 8);
+        const seen = new Set(localCatalog.map((opt) => String(opt.label || '').trim().toLowerCase()));
+        const merged = [...localCatalog];
+        for (const item of aiNameSuggestions) {
+            const label = String(item?.baseName || '').trim();
+            const key = label.toLowerCase();
+            if (!label || seen.has(key)) continue;
+            seen.add(key);
+            merged.push({
+                source: 'catalog',
+                label,
+                item,
+            });
+            if (merged.length >= 8) break;
+        }
+        return merged;
+    }, [addForm.name, aiNameSuggestions]);
+
+    // Debounced + cached AI product-name autocomplete (independent of existing store stock).
+    useEffect(() => {
+        clearTimeout(aiNameTimerRef.current);
+        const raw = addForm.name.trim();
+        const norm = raw.toLowerCase();
+
+        if (!addOpen || !nameDropdownOpen || raw.length < 3) {
+            setAiNameSuggestions([]);
+            return undefined;
+        }
+        if (pickedSuggestionRef.current && pickedSuggestionRef.current === norm) {
+            return undefined;
+        }
+        if (checkLocalHardware(raw, []).status === 'invalid') {
+            setAiNameSuggestions([]);
+            return undefined;
+        }
+
+        const cached = aiNameCacheRef.current.get(norm);
+        if (cached) {
+            setAiNameSuggestions(cached);
+            return undefined;
+        }
+
+        let cancelled = false;
+        aiNameTimerRef.current = setTimeout(async () => {
+            try {
+                const res = await post('/api/inventory/suggest-names', { query: raw });
+                const items = Array.isArray(res?.items) ? res.items : [];
+                aiNameCacheRef.current.set(norm, items);
+                if (!cancelled && pickedSuggestionRef.current !== norm) {
+                    setAiNameSuggestions(items);
+                }
+            } catch {
+                // Silent fallback to instant local hardware catalog.
+            }
+        }, 500);
+
+        return () => {
+            cancelled = true;
+            clearTimeout(aiNameTimerRef.current);
+        };
+    }, [addOpen, nameDropdownOpen, addForm.name]);
 
     const pickDefaultSupplierId = useCallback((preferredCategory = '') => {
         if (suppliers.length === 1) {
@@ -900,9 +998,10 @@ export default function StockIn() {
             if (s.is_hardware === false) {
                 setHardwareError(
                     s.rejection_reason
-                    || `"${clean}" is not hardware equipment or construction supply. Choose from the suggested products.`,
+                    || 'Invalid product name.',
                 );
                 setSuggestions({});
+                setAddForm((current) => ({ ...current, sku: '' }));
                 return;
             }
 
@@ -914,6 +1013,7 @@ export default function StockIn() {
                 receiving_unit: s.receiving_unit || '',
                 spec_value: s.spec_value ?? '',
                 reorder_threshold: s.reorder_threshold ?? '',
+                po_number: generateRandomPoNumber(),
             });
 
             setAddForm((current) => {
@@ -930,10 +1030,6 @@ export default function StockIn() {
                 }
                 if (!categoryTouchedRef.current && resolvedCat) {
                     next.category = resolvedCat;
-                }
-                if (!supplierTouchedRef.current && !next.supplier_id) {
-                    const autoSup = pickDefaultSupplierId(resolvedCat || next.category);
-                    if (autoSup) next.supplier_id = autoSup;
                 }
                 if (!skuTouchedRef.current) {
                     const uMeta = RECEIVING_UNIT_OPTIONS.find((opt) => opt.value === next.unit_choice);
@@ -969,6 +1065,14 @@ export default function StockIn() {
         currentNameRef.current = key;
 
         if (!addOpen) {
+            return undefined;
+        }
+
+        if (pickedSuggestionRef.current && pickedSuggestionRef.current === baseName.toLowerCase()) {
+            clearTimeout(suggestTimer.current);
+            setHardwareError(null);
+            setSuggesting(false);
+            lastSuggestedName.current = key;
             return undefined;
         }
 
@@ -1290,6 +1394,10 @@ export default function StockIn() {
     }
 
     function openAdd() {
+        if (products.length >= CAPACITY_LIMIT) {
+            setCapacityCleanupOpen(true);
+            return;
+        }
         setAddForm(EMPTY_ADD_FORM);
         setSelectedExistingId(null);
         setNameDropdownOpen(false);
@@ -1349,27 +1457,33 @@ export default function StockIn() {
         if (option.source === 'existing' && option.product) {
             const p = option.product;
             const parsed = splitProductNameSize(p.name || '', p.receiving_unit || '');
+            const chosenName = option.label || parsed.baseName || p.name || '';
+            const chosenUnit = parsed.unitChoice || 'piece';
+            const uMeta = RECEIVING_UNIT_OPTIONS.find((opt) => opt.value === chosenUnit);
+            const uSuffix = chosenUnit === 'other' ? (parsed.unitOther || '') : (uMeta?.suffix ?? '');
+            const generatedSku = buildClientSku(chosenName, '', uSuffix, products);
             const existingSup = p.last_supplier_id && p.last_supplier_active !== false
                 ? String(p.last_supplier_id)
                 : (addForm.supplier_id || pickDefaultSupplierId(p.category));
 
             setSelectedExistingId(null);
-            unitTouchedRef.current = false;
+            unitTouchedRef.current = Boolean(parsed.unitChoice);
             sizeTouchedRef.current = false;
             skuTouchedRef.current = false;
             categoryTouchedRef.current = Boolean(p.category && p.category !== 'Uncategorized');
+            supplierTouchedRef.current = false;
             reorderTouchedRef.current = false;
+            setSuggestions({});
 
-            setAddForm((current) => ({
-                ...current,
-                name: option.label || parsed.baseName || p.name || '',
-                spec_value: '',
-                unit_choice: parsed.unitChoice || 'piece',
+            setAddForm({
+                ...EMPTY_ADD_FORM,
+                name: chosenName,
+                unit_choice: chosenUnit,
                 unit_other: parsed.unitOther || '',
-                sku: '',
-                category: p.category && p.category !== 'Uncategorized' ? p.category : current.category,
-                supplier_id: existingSup || current.supplier_id,
-            }));
+                sku: generatedSku,
+                category: p.category && p.category !== 'Uncategorized' ? p.category : '',
+                supplier_id: existingSup || '',
+            });
             return;
         }
 
@@ -1378,34 +1492,29 @@ export default function StockIn() {
             const resolvedCat = resolveBestStoreCategory(item.category, item.baseName, dropdownCategories);
             const uMeta = RECEIVING_UNIT_OPTIONS.find((opt) => opt.value === item.unit);
             const uSuffix = uMeta?.suffix ?? '';
-            const generatedSku = buildClientSku(item.baseName, item.size, uSuffix, products);
-            const autoSup = addForm.supplier_id || pickDefaultSupplierId(resolvedCat);
+            const generatedSku = buildClientSku(item.baseName, '', uSuffix, products);
 
+            clearTimeout(aiNameTimerRef.current);
+            clearTimeout(suggestTimer.current);
+            pickedSuggestionRef.current = String(item.baseName || '').trim().toLowerCase();
+            setSuggesting(false);
             setSelectedExistingId(null);
-            unitTouchedRef.current = false;
+            unitTouchedRef.current = Boolean(item.unit);
             sizeTouchedRef.current = false;
             skuTouchedRef.current = false;
             categoryTouchedRef.current = false;
+            supplierTouchedRef.current = false;
+            reorderTouchedRef.current = false;
+            setSuggestions({ po_number: generateRandomPoNumber() });
 
-            setAddForm((current) => {
-                const qtyNum = Number(current.quantity_received);
-                const defNum = Number(current.defect_quantity || 0);
-                const goodNum = Math.max(0, qtyNum - (Number.isFinite(defNum) ? defNum : 0));
-                const computedReorder = current.quantity_received !== '' && Number.isFinite(qtyNum)
-                    ? String(Math.floor(goodNum / 2))
-                    : String(item.reorder ?? 10);
-
-                return {
-                    ...current,
-                    name: item.baseName,
-                    spec_value: '',
-                    unit_choice: item.unit || 'piece',
-                    unit_other: '',
-                    sku: generatedSku,
-                    category: resolvedCat || current.category,
-                    reorder_threshold: reorderTouchedRef.current ? current.reorder_threshold : computedReorder,
-                    supplier_id: current.supplier_id || autoSup,
-                };
+            setAddForm({
+                ...EMPTY_ADD_FORM,
+                name: item.baseName,
+                unit_choice: item.unit || 'piece',
+                sku: generatedSku,
+                category: resolvedCat || '',
+                reorder_threshold: String(item.reorder ?? 10),
+                supplier_id: '',
             });
         }
     }
@@ -1526,7 +1635,7 @@ export default function StockIn() {
             if (event.key !== 'Tab' || event.shiftKey) {
                 return;
             }
-            if (field !== 'sku' && field !== 'category') {
+            if (field !== 'sku' && field !== 'category' && field !== 'po_number') {
                 return;
             }
             if (String(addForm[field] ?? '').trim() !== '' || !suggestions[field]) {
@@ -1844,7 +1953,7 @@ export default function StockIn() {
                 if (hardwareError || localHw.status === 'invalid') {
                     const msg = hardwareError
                         || localHw.message
-                        || 'Only hardware equipment and construction supplies are allowed.';
+                        || 'Invalid product name.';
                     setHardwareError(msg);
                     setAddFieldErrors({ new_product_name: msg });
                     setAddSubmitting(false);
@@ -1915,20 +2024,70 @@ export default function StockIn() {
             lastSuggestedName.current = '';
             currentNameRef.current = '';
             notifyConnectedNav(matchedExistingProduct ? 'stockReceived' : 'stockReceivedNew', 1);
-            if (!matchedExistingProduct && response?.product?.id) {
-                prefetchPriceHint(
-                    response.product.id,
-                    response.product.name || fullProductName,
-                    response.product.receiving_unit || resolvedUnit || 'piece',
-                );
+
+            // Immediately merge the newly created/updated product (and defect clone
+            // if any) into local state so the table, stat cards, and capacity meter
+            // update with 0ms delay instead of waiting for the full background refresh.
+            const returnedRows = [response?.product, response?.defect_product].filter((p) => p && p.id != null);
+            let addedCount = 0;
+            if (returnedRows.length > 0) {
+                const supplierObj = suppliers.find((s) => String(s.id) === String(merged.supplier_id)) || null;
+                const existingIds = new Set(products.map((p) => p.id));
+                returnedRows.forEach((row) => {
+                    if (!existingIds.has(row.id)) addedCount += 1;
+                });
+                setProducts((prev) => {
+                    const byId = new Map(prev.map((p) => [p.id, p]));
+                    const fresh = [];
+                    returnedRows.forEach((row) => {
+                        const enriched = {
+                            ...row,
+                            supplier: row.supplier ?? (supplierObj ? { id: supplierObj.id, name: supplierObj.name } : null),
+                            supplier_name: row.supplier_name ?? supplierObj?.name ?? '',
+                            last_po_number: row.last_po_number ?? response?.stock_in?.po_number ?? (merged.po_number?.trim() || null),
+                        };
+                        if (byId.has(row.id)) {
+                            byId.set(row.id, { ...byId.get(row.id), ...enriched });
+                        } else {
+                            fresh.push(enriched);
+                        }
+                    });
+                    return [...fresh, ...Array.from(byId.values())];
+                });
             }
+
             if (defectQty > 0 && totalQty === defectQty) {
                 setStockTab('defect');
                 setActiveStat(null);
                 setPage(1);
             }
-            await refresh();
+            if (!matchedExistingProduct || addedCount > 0) {
+                const nextCount = products.length + (addedCount > 0 ? addedCount : 1);
+                const lvl = getCapacityLevel(nextCount);
+                if (lvl === 'full') {
+                    setCapacityCleanupOpen(true);
+                } else if (lvl === 'notice' || lvl === 'warning') {
+                    setCapacityPrompt({ level: lvl, count: nextCount });
+                }
+            }
+            // Refresh the table in the background so Recent Activity / Defective POs
+            // stay in sync, and only prefetch the AI price hint AFTER refresh finishes.
+            const newProdId = !matchedExistingProduct ? response?.product?.id : null;
+            const newProdName = response?.product?.name || fullProductName;
+            const newProdUnit = response?.product?.receiving_unit || resolvedUnit || 'piece';
+            refresh().finally(() => {
+                if (newProdId) {
+                    window.setTimeout(() => {
+                        prefetchPriceHint(newProdId, newProdName, newProdUnit);
+                    }, 300);
+                }
+            });
         } catch (err) {
+            if (isCapacityLimitError(err)) {
+                setAddOpen(false);
+                setCapacityCleanupOpen(true);
+                return;
+            }
             const fieldMap = {};
             const rawErrors = err.payload?.errors ?? {};
             Object.entries(rawErrors).forEach(([k, v]) => {
@@ -2281,6 +2440,11 @@ export default function StockIn() {
                             <h3>{activeTabMeta.title}</h3>
                             <p className="muted">{activeTabMeta.description}</p>
                         </div>
+                        <CapacityMenuButton
+                            label="Receive Stock"
+                            count={products.length}
+                            onOpenCleanup={() => setCapacityCleanupOpen(true)}
+                        />
                         <div className="activity-options" ref={stockOptionsRef}>
                             <button
                                 type="button"
@@ -2990,10 +3154,17 @@ export default function StockIn() {
                                 className="input"
                                 type="text"
                                 required
-                                maxLength={255}
                                 value={receiveForm.product_name}
                                 onChange={(event) => {
-                                    setReceiveField('product_name', event.target.value);
+                                    const raw = event.target.value;
+                                    if (raw.length > 40) {
+                                        setEmptyNotice({
+                                            tone: 'warning',
+                                            title: 'Character limit reached',
+                                            description: 'Product name can only be up to 40 characters.',
+                                        });
+                                    }
+                                    setReceiveField('product_name', raw.slice(0, 40));
                                     setReceiveFieldErrors((prev) => ({ ...prev, name: undefined }));
                                 }}
                             />
@@ -3005,14 +3176,28 @@ export default function StockIn() {
                                 type="text"
                                 inputMode="text"
                                 className="input"
-                                maxLength={12}
                                 placeholder="e.g. 2 or 1 1/2"
                                 value={receiveForm.spec_value ?? ''}
                                 onChange={(event) => {
-                                    const clean = event.target.value
+                                    const raw = event.target.value;
+                                    if (/[^0-9/ ]/.test(raw)) {
+                                        setEmptyNotice({
+                                            tone: 'info',
+                                            title: 'Invalid product size',
+                                            description: 'Product size only allows numbers and fractions (e.g. 2, 1/2, 1 1/2).',
+                                        });
+                                    }
+                                    const stripped = raw
                                         .replace(/[^0-9/ ]/g, '')
                                         .replace(/\s{2,}/g, ' ');
-                                    setReceiveField('spec_value', clean);
+                                    if (stripped.length > 12) {
+                                        setEmptyNotice({
+                                            tone: 'warning',
+                                            title: 'Character limit reached',
+                                            description: 'Product size can only be up to 12 characters.',
+                                        });
+                                    }
+                                    setReceiveField('spec_value', stripped.slice(0, 12));
                                 }}
                             />
                         </label>
@@ -3160,15 +3345,32 @@ export default function StockIn() {
                                 <label className="field">
                                     <span className="field-label">Quantity received <span className="text-danger">*</span></span>
                                     <input
-                                        type="number"
+                                        type="text"
+                                        inputMode="numeric"
                                         className="input"
-                                        min="1"
-                                        step="1"
                                         required
                                         autoFocus
                                         placeholder="e.g. 10"
                                         value={addStockForm.quantity_received}
-                                        onChange={(event) => setAddStockForm((c) => ({ ...c, quantity_received: event.target.value }))}
+                                        onChange={(event) => {
+                                            const raw = event.target.value;
+                                            if (/[^0-9]/.test(raw)) {
+                                                setEmptyNotice({
+                                                    tone: 'info',
+                                                    title: 'Numbers only',
+                                                    description: 'Quantity received only allows whole numbers.',
+                                                });
+                                            }
+                                            const digits = raw.replace(/[^0-9]/g, '');
+                                            if (digits.length > 7) {
+                                                setEmptyNotice({
+                                                    tone: 'warning',
+                                                    title: 'Digit limit reached',
+                                                    description: 'Quantity received can only be up to 7 digits.',
+                                                });
+                                            }
+                                            setAddStockForm((c) => ({ ...c, quantity_received: digits.slice(0, 7) }));
+                                        }}
                                     />
                                 </label>
                             </div>
@@ -3179,16 +3381,29 @@ export default function StockIn() {
                                         <InfoTip text="Defective items received in this batch. Good items go to active stock; defects sort into Defect Items." />
                                     </span>
                                     <input
-                                        type="number"
+                                        type="text"
+                                        inputMode="numeric"
                                         className="input"
-                                        min="0"
-                                        max={hasValidTotal ? addTotal : undefined}
-                                        step="1"
                                         placeholder="0"
                                         value={addStockForm.defect_quantity}
                                         onChange={(event) => {
-                                            const clean = event.target.value.replace(/[^0-9]/g, '');
-                                            setAddStockForm((c) => ({ ...c, defect_quantity: clean }));
+                                            const raw = event.target.value;
+                                            if (/[^0-9]/.test(raw)) {
+                                                setEmptyNotice({
+                                                    tone: 'info',
+                                                    title: 'Numbers only',
+                                                    description: 'Defect quantity only allows whole numbers.',
+                                                });
+                                            }
+                                            const digits = raw.replace(/[^0-9]/g, '');
+                                            if (digits.length > 7) {
+                                                setEmptyNotice({
+                                                    tone: 'warning',
+                                                    title: 'Digit limit reached',
+                                                    description: 'Defect quantity can only be up to 7 digits.',
+                                                });
+                                            }
+                                            setAddStockForm((c) => ({ ...c, defect_quantity: digits.slice(0, 7) }));
                                         }}
                                     />
                                 </label>
@@ -3281,8 +3496,7 @@ export default function StockIn() {
             {addOpen && (() => {
                 const totalReceivedNum = Number(addForm.quantity_received);
                 const hasQty = addForm.quantity_received !== '' && Number.isFinite(totalReceivedNum) && totalReceivedNum > 0;
-                const existingOptions = autocompleteOptions.filter((o) => o.source === 'existing');
-                const catalogOptions = autocompleteOptions.filter((o) => o.source === 'catalog');
+                const catalogOptions = autocompleteOptions;
 
                 return (
                     <Modal
@@ -3318,7 +3532,6 @@ export default function StockIn() {
                                                     type="text"
                                                     className="input"
                                                     required
-                                                    maxLength={255}
                                                     autoComplete="off"
                                                     placeholder={placeholderSample.name}
                                                     autoFocus
@@ -3368,19 +3581,28 @@ export default function StockIn() {
                                                         }
                                                     }}
                                                     onChange={(event) => {
-                                                        const nextName = event.target.value;
+                                                        const raw = event.target.value;
+                                                        if (raw.length > 40) {
+                                                            setEmptyNotice({
+                                                                tone: 'warning',
+                                                                title: 'Character limit reached',
+                                                                description: 'Product name can only be up to 40 characters.',
+                                                            });
+                                                        }
+                                                        const nextName = raw.slice(0, 40);
                                                         const trimmedNext = nextName.trim();
                                                         const rule = matchUnitSuggestion(nextName);
                                                         const localHw = checkLocalHardware(nextName, products);
-                                                        const wasExisting = selectedExistingId != null;
+                                                        pickedSuggestionRef.current = '';
                                                         setSelectedExistingId(null);
-                                                        if (wasExisting) {
-                                                            unitTouchedRef.current = false;
-                                                            sizeTouchedRef.current = false;
-                                                            skuTouchedRef.current = false;
-                                                            categoryTouchedRef.current = false;
-                                                            reorderTouchedRef.current = false;
-                                                        }
+                                                        unitTouchedRef.current = false;
+                                                        sizeTouchedRef.current = false;
+                                                        skuTouchedRef.current = false;
+                                                        categoryTouchedRef.current = false;
+                                                        supplierTouchedRef.current = false;
+                                                        reorderTouchedRef.current = false;
+                                                        setSuggestions({});
+                                                        setAddFieldErrors({});
                                                         setNameDropdownOpen(trimmedNext.length > 0);
                                                         setActiveSuggestIndex(-1);
                                                         setShowAllUnits(false);
@@ -3388,21 +3610,10 @@ export default function StockIn() {
 
                                                         if (trimmedNext === '') {
                                                             setHardwareError(null);
-                                                            setAddForm((current) => ({
-                                                                ...current,
+                                                            setAddForm({
+                                                                ...EMPTY_ADD_FORM,
                                                                 name: nextName,
-                                                                spec_value: sizeTouchedRef.current ? current.spec_value : '',
-                                                                unit_choice: unitTouchedRef.current ? current.unit_choice : '',
-                                                                sku: skuTouchedRef.current ? current.sku : '',
-                                                                category: categoryTouchedRef.current ? current.category : '',
-                                                                supplier_id: supplierTouchedRef.current ? current.supplier_id : '',
-                                                                reorder_threshold: reorderTouchedRef.current || current.quantity_received !== ''
-                                                                    ? current.reorder_threshold
-                                                                    : '',
-                                                            }));
-                                                            if (addFieldErrors.new_product_name) {
-                                                                setAddFieldErrors((prev) => ({ ...prev, new_product_name: undefined }));
-                                                            }
+                                                            });
                                                             return;
                                                         }
 
@@ -3412,30 +3623,19 @@ export default function StockIn() {
                                                             setHardwareError(null);
                                                         }
 
-                                                        setAddForm((current) => {
-                                                            const next = { ...current, name: nextName };
-                                                            if (trimmedNext.length < 2) {
+                                                        setAddForm(() => {
+                                                            const next = { ...EMPTY_ADD_FORM, name: nextName };
+                                                            if (trimmedNext.length < 2 || localHw.status === 'invalid') {
                                                                 return next;
                                                             }
-                                                            if (localHw.status === 'invalid') {
-                                                                if (!skuTouchedRef.current) next.sku = '';
-                                                                if (!categoryTouchedRef.current) next.category = '';
-                                                                return next;
-                                                            }
-                                                            if (!unitTouchedRef.current && rule) {
+                                                            if (rule) {
                                                                 next.unit_choice = rule.defaultUnit;
-                                                            }
-                                                            if (!sizeTouchedRef.current && rule && !next.spec_value) {
                                                                 const sampleDigits = String(rule.sizePlaceholder ?? '').replace(/^e\.g\.\s*/i, '').trim();
                                                                 if (sampleDigits) next.spec_value = sampleDigits;
                                                             }
                                                             const localCat = resolveBestStoreCategory('', nextName, dropdownCategories);
-                                                            if (!categoryTouchedRef.current && localCat) {
+                                                            if (localCat) {
                                                                 next.category = localCat;
-                                                            }
-                                                            if (!supplierTouchedRef.current && !next.supplier_id) {
-                                                                const autoSup = pickDefaultSupplierId(localCat || next.category);
-                                                                if (autoSup) next.supplier_id = autoSup;
                                                             }
                                                             if (!skuTouchedRef.current) {
                                                                 const uMeta = RECEIVING_UNIT_OPTIONS.find((opt) => opt.value === next.unit_choice);
@@ -3451,58 +3651,43 @@ export default function StockIn() {
                                                         }
                                                     }}
                                                 />
-                                                {nameDropdownOpen && addForm.name.trim().length > 0 && autocompleteOptions.length > 0 && (
+                                                {nameDropdownOpen && addForm.name.trim().length > 0 && (catalogOptions.length > 0 || hardwareError || addForm.name.trim().length >= 2) && (
                                                     <div className="product-autocomplete-menu" role="listbox" aria-label="Suggested hardware products">
-                                                        {existingOptions.map((opt) => {
-                                                            const flatIdx = autocompleteOptions.indexOf(opt);
-                                                            const p = opt.product;
-                                                            return (
-                                                                <button
-                                                                    key={`existing-${p.id}`}
-                                                                    type="button"
-                                                                    role="option"
-                                                                    aria-selected={activeSuggestIndex === flatIdx}
-                                                                    className={`product-autocomplete-item${activeSuggestIndex === flatIdx ? ' is-highlighted' : ''}`}
-                                                                    onMouseDown={(e) => e.preventDefault()}
-                                                                    onClick={() => applyAutocompleteChoice(opt)}
-                                                                >
-                                                                    <span className="product-autocomplete-name">
-                                                                        {highlight(p.name, addForm.name.trim())}
-                                                                    </span>
-                                                                    <span className="product-autocomplete-meta">
-                                                                        {p.category || 'Hardware'}
-                                                                    </span>
-                                                                </button>
-                                                            );
-                                                        })}
-                                                        {catalogOptions.map((opt) => {
-                                                            const flatIdx = autocompleteOptions.indexOf(opt);
-                                                            const resolvedCat = resolveBestStoreCategory(opt.item.category, opt.item.baseName, dropdownCategories) || opt.item.category;
-                                                            return (
-                                                                <button
-                                                                    key={`catalog-${opt.item.baseName}`}
-                                                                    type="button"
-                                                                    role="option"
-                                                                    aria-selected={activeSuggestIndex === flatIdx}
-                                                                    className={`product-autocomplete-item${activeSuggestIndex === flatIdx ? ' is-highlighted' : ''}`}
-                                                                    onMouseDown={(e) => e.preventDefault()}
-                                                                    onClick={() => applyAutocompleteChoice(opt)}
-                                                                >
-                                                                    <span className="product-autocomplete-name">
-                                                                        {highlight(opt.label, addForm.name.trim())}
-                                                                    </span>
-                                                                    <span className="product-autocomplete-meta">
-                                                                        {resolvedCat}
-                                                                    </span>
-                                                                </button>
-                                                            );
-                                                        })}
+                                                        {catalogOptions.length > 0 && !hardwareError ? (
+                                                            catalogOptions.map((opt) => {
+                                                                const flatIdx = autocompleteOptions.indexOf(opt);
+                                                                const resolvedCat = resolveBestStoreCategory(opt.item.category, opt.item.baseName, dropdownCategories) || opt.item.category;
+                                                                return (
+                                                                    <button
+                                                                        key={`catalog-${opt.item.baseName}`}
+                                                                        type="button"
+                                                                        role="option"
+                                                                        aria-selected={activeSuggestIndex === flatIdx}
+                                                                        className={`product-autocomplete-item${activeSuggestIndex === flatIdx ? ' is-highlighted' : ''}`}
+                                                                        onMouseDown={(e) => e.preventDefault()}
+                                                                        onClick={() => applyAutocompleteChoice(opt)}
+                                                                    >
+                                                                        <span className="product-autocomplete-name">
+                                                                            {highlight(opt.label, addForm.name.trim())}
+                                                                        </span>
+                                                                        <span className="product-autocomplete-meta">
+                                                                            {resolvedCat}
+                                                                        </span>
+                                                                    </button>
+                                                                );
+                                                            })
+                                                        ) : (
+                                                            <div className="product-autocomplete-empty" role="status">
+                                                                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                                                    <circle cx="11" cy="11" r="8" />
+                                                                    <path d="m21 21-4.3-4.3" />
+                                                                </svg>
+                                                                <span>No hardware product match</span>
+                                                            </div>
+                                                        )}
                                                     </div>
                                                 )}
                                             </div>
-                                            {hardwareError && !matchedExistingProduct && (
-                                                <span className="product-error-hint" role="alert">{hardwareError}</span>
-                                            )}
                                         </div>
                                     </div>
                                     {resolvePo && (
@@ -3564,14 +3749,29 @@ export default function StockIn() {
                                                         type="text"
                                                         inputMode="text"
                                                         className="input"
-                                                        maxLength={12}
                                                         disabled={Boolean(matchedExistingProduct)}
                                                         placeholder={sizePlaceholder}
                                                         value={addForm.spec_value}
                                                         onChange={(event) => {
-                                                            const clean = event.target.value
+                                                            const raw = event.target.value;
+                                                            if (/[^0-9/ ]/.test(raw)) {
+                                                                setEmptyNotice({
+                                                                    tone: 'info',
+                                                                    title: 'Invalid product size',
+                                                                    description: 'Product size only allows numbers and fractions (e.g. 2, 1/2, 1 1/2).',
+                                                                });
+                                                            }
+                                                            const stripped = raw
                                                                 .replace(/[^0-9/ ]/g, '')
                                                                 .replace(/\s{2,}/g, ' ');
+                                                            if (stripped.length > 12) {
+                                                                setEmptyNotice({
+                                                                    tone: 'warning',
+                                                                    title: 'Character limit reached',
+                                                                    description: 'Product size can only be up to 12 characters.',
+                                                                });
+                                                            }
+                                                            const clean = stripped.slice(0, 12);
                                                             sizeTouchedRef.current = clean.trim() !== '';
                                                             setSelectedExistingId(null);
                                                             setAddForm((current) => {
@@ -3603,7 +3803,8 @@ export default function StockIn() {
                                                                 value={addForm.unit_other}
                                                                 onChange={(event) => {
                                                                     const customUnit = event.target.value;
-                                                                    setSelectedExistingId(null);
+                                                                    pickedSuggestionRef.current = '';
+                                                        setSelectedExistingId(null);
                                                                     setAddForm((current) => {
                                                                         const next = { ...current, unit_other: customUnit };
                                                                         if (!skuTouchedRef.current && next.name.trim()) {
@@ -3618,7 +3819,8 @@ export default function StockIn() {
                                                                 type="button"
                                                                 onClick={() => {
                                                                     unitTouchedRef.current = true;
-                                                                    setSelectedExistingId(null);
+                                                                    pickedSuggestionRef.current = '';
+                                                        setSelectedExistingId(null);
                                                                     setAddForm((current) => ({ ...current, unit_choice: '', unit_other: '' }));
                                                                 }}
                                                                 title="Back to unit list"
@@ -3682,25 +3884,40 @@ export default function StockIn() {
                                         <label className="field">
                                             <span className="field-label">Quantity received <InfoTip text="Total units received in this delivery (good + any defective items)." /><span className="text-danger">*</span></span>
                                             <input
-                                                type="number"
-                                                min="1"
-                                                step="1"
+                                                type="text"
+                                                inputMode="numeric"
                                                 required
                                                 placeholder={placeholderSample.quantity}
                                                 value={addForm.quantity_received}
                                                 onChange={(event) => {
                                                     const raw = event.target.value;
+                                                    if (/[^0-9]/.test(raw)) {
+                                                        setEmptyNotice({
+                                                            tone: 'info',
+                                                            title: 'Numbers only',
+                                                            description: 'Quantity received only allows whole numbers.',
+                                                        });
+                                                    }
+                                                    const digits = raw.replace(/[^0-9]/g, '');
+                                                    if (digits.length > 7) {
+                                                        setEmptyNotice({
+                                                            tone: 'warning',
+                                                            title: 'Digit limit reached',
+                                                            description: 'Quantity received can only be up to 7 digits.',
+                                                        });
+                                                    }
+                                                    const clean = digits.slice(0, 7);
                                                     setAddForm((current) => {
                                                         if (reorderTouchedRef.current || matchedExistingProduct) {
-                                                            return { ...current, quantity_received: raw };
+                                                            return { ...current, quantity_received: clean };
                                                         }
-                                                        const num = Number(raw);
+                                                        const num = Number(clean);
                                                         const def = Number(current.defect_quantity || 0);
                                                         const good = Math.max(0, num - (Number.isFinite(def) ? def : 0));
-                                                        const half = raw !== '' && Number.isFinite(num) && num >= 0
+                                                        const half = clean !== '' && Number.isFinite(num) && num >= 0
                                                             ? String(Math.floor(good / 2))
                                                             : (suggestions.reorder_threshold != null ? String(suggestions.reorder_threshold) : '');
-                                                        return { ...current, quantity_received: raw, reorder_threshold: half };
+                                                        return { ...current, quantity_received: clean, reorder_threshold: half };
                                                     });
                                                 }}
                                             />
@@ -3711,14 +3928,28 @@ export default function StockIn() {
                                                 <InfoTip text="Defective or damaged units in this delivery. Good units go to active stock; defect units automatically sort into the Defect Items tab." />
                                             </span>
                                             <input
-                                                type="number"
-                                                min="0"
-                                                max={hasQty ? totalReceivedNum : undefined}
-                                                step="1"
+                                                type="text"
+                                                inputMode="numeric"
                                                 placeholder="0"
                                                 value={addForm.defect_quantity}
                                                 onChange={(event) => {
-                                                    const clean = event.target.value.replace(/[^0-9]/g, '');
+                                                    const raw = event.target.value;
+                                                    if (/[^0-9]/.test(raw)) {
+                                                        setEmptyNotice({
+                                                            tone: 'info',
+                                                            title: 'Numbers only',
+                                                            description: 'Defect quantity only allows whole numbers.',
+                                                        });
+                                                    }
+                                                    const digits = raw.replace(/[^0-9]/g, '');
+                                                    if (digits.length > 7) {
+                                                        setEmptyNotice({
+                                                            tone: 'warning',
+                                                            title: 'Digit limit reached',
+                                                            description: 'Defect quantity can only be up to 7 digits.',
+                                                        });
+                                                    }
+                                                    const clean = digits.slice(0, 7);
                                                     setAddForm((current) => {
                                                         const next = { ...current, defect_quantity: clean };
                                                         if (!reorderTouchedRef.current && !matchedExistingProduct && current.quantity_received !== '') {
@@ -3744,10 +3975,15 @@ export default function StockIn() {
                                             </span>
                                             <input
                                                 type="text"
+                                                className="mono"
                                                 maxLength={50}
-                                                placeholder="e.g. PO-2026-001"
+                                                placeholder={suggestions.po_number || `e.g. PO-${new Date().getFullYear()}-482`}
                                                 value={addForm.po_number}
-                                                onChange={(event) => setAddForm((current) => ({ ...current, po_number: event.target.value }))}
+                                                onChange={(event) => setAddForm((current) => ({
+                                                    ...current,
+                                                    po_number: formatPoNumberInput(event.target.value, current.po_number),
+                                                }))}
+                                                onKeyDown={handleSuggestionTab('po_number')}
                                             />
                                         </label>
                                     </div>
@@ -4152,13 +4388,17 @@ export default function StockIn() {
                                     <dd>{viewingStock.last_received_by}</dd>
                                 </div>
                             )}
-                            <div className="activity-detail-item detail-grid-full">
+                            <div className="activity-detail-item">
                                 <dt>Latest Received</dt>
                                 <dd>
                                     {receivedTs
                                         ? `${timeAgo(receivedTs)} (${new Date(receivedTs).toLocaleString()})`
                                         : '—'}
                                 </dd>
+                            </div>
+                            <div className="activity-detail-item">
+                                <dt>PO Number</dt>
+                                <dd className="mono">{viewingStock.last_po_number || '—'}</dd>
                             </div>
                             <div className="activity-detail-item detail-grid-full">
                                 <dt>Note</dt>
@@ -4176,7 +4416,7 @@ export default function StockIn() {
 
             {emptyNotice && (
                 <MessageDialog
-                    tone="info"
+                    tone={emptyNotice.tone || 'info'}
                     title={emptyNotice.title}
                     description={emptyNotice.description}
                     onClose={() => setEmptyNotice(null)}
@@ -4338,6 +4578,26 @@ export default function StockIn() {
                 }
                 return null;
             })()}
+
+            <CapacityThresholdDialog
+                level={capacityPrompt?.level}
+                label="Receive Stock"
+                count={capacityPrompt?.count ?? products.length}
+                onClose={() => setCapacityPrompt(null)}
+                onOpenCleanup={() => setCapacityCleanupOpen(true)}
+            />
+
+            <CapacityCleanupModal
+                open={capacityCleanupOpen}
+                module="products"
+                backupModule="stock-inventory"
+                label="Receive Stock"
+                count={products.length}
+                onClose={() => setCapacityCleanupOpen(false)}
+                onCleaned={async () => {
+                    await refresh();
+                }}
+            />
         </div>
     );
 }

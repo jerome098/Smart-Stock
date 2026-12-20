@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\Category;
 use App\Models\Product;
 use App\Services\ActivityLogger;
+use App\Services\CapacityLimitService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -52,6 +53,10 @@ class CategoryController extends Controller
         $user = Auth::user();
         if (! $user) {
             return response()->json(['message' => 'Authentication required.'], 401);
+        }
+
+        if ($limitResp = CapacityLimitService::limitExceededResponse('categories')) {
+            return $limitResp;
         }
 
         $validated = $request->validate([

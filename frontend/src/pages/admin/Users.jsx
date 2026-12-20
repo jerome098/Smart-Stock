@@ -6,6 +6,14 @@ import InfoTip from '../../components/InfoTip.jsx';
 import Tooltip from '../../components/Tooltip.jsx';
 import Alert, { Toast } from '../../components/Feedback.jsx';
 import MessageDialog from '../../components/MessageDialog.jsx';
+import {
+    CapacityCleanupModal,
+    CapacityMenuButton,
+    CapacityThresholdDialog,
+    CAPACITY_LIMIT,
+    getCapacityLevel,
+    isCapacityLimitError,
+} from '../../components/CapacityGuard.jsx';
 import SampleDataModal from '../../components/SampleDataModal.jsx';
 import DevOnly from '../../components/DevOnly.jsx';
 import { del, get, post, put, validationMessages } from '../../lib/api.js';
@@ -156,6 +164,18 @@ import { useConfirm } from '../../components/ConfirmProvider.jsx';
 export default function Users() {
     const { confirmBefore } = useConfirm();
     const [users, setUsers] = useState([]);
+    const [capacityCount, setCapacityCount] = useState(0);
+    const [capacityCleanupOpen, setCapacityCleanupOpen] = useState(false);
+    const [capacityPrompt, setCapacityPrompt] = useState(null);
+
+    useEffect(() => {
+        get('/api/system/capacity-status')
+            .then((res) => {
+                const curr = res?.modules?.users?.current;
+                if (typeof curr === 'number') setCapacityCount(curr);
+            })
+            .catch(() => {});
+    }, [users.length]);
     const [roles, setRoles] = useState(['admin', 'cashier']);
     const [me, setMe] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -444,6 +464,10 @@ export default function Users() {
     }, [activity.length]);
 
     function openCreateModal() {
+        if (users.length >= CAPACITY_LIMIT) {
+            setCapacityCleanupOpen(true);
+            return;
+        }
         setCreateForm(EMPTY_CREATE);
         setGenAnimKey(0);
         setFormError(null);
@@ -484,8 +508,28 @@ export default function Users() {
             setMessage(response.message);
             closeCreateModal();
             notifyConnectedNav('userAdded', 1);
-            await refresh();
+            if (response?.user?.id != null) {
+                setUsers((prev) => [
+                    response.user,
+                    ...prev.filter((u) => u.id !== response.user.id),
+                ]);
+            }
+            const nextCount = users.length + 1;
+            setCapacityCount(nextCount);
+            const lvl = getCapacityLevel(nextCount);
+            if (lvl === 'full') {
+                setCapacityCleanupOpen(true);
+            } else if (lvl === 'notice' || lvl === 'warning') {
+                setCapacityPrompt({ level: lvl, count: nextCount });
+            }
+            void refresh();
         } catch (err) {
+            if (isCapacityLimitError(err)) {
+                closeCreateModal();
+                setCapacityCount(err?.payload?.current ?? CAPACITY_LIMIT);
+                setCapacityCleanupOpen(true);
+                return;
+            }
             setFormError(err.message);
             setFieldErrors(validationMessages(err));
         } finally {
@@ -838,6 +882,11 @@ export default function Users() {
                         <h3>User Accounts</h3>
                         <p className="muted">Every other account with its role, status and last update.</p>
                     </div>
+                    <CapacityMenuButton
+                        label="Users"
+                        count={users.length}
+                        onOpenCleanup={() => setCapacityCleanupOpen(true)}
+                    />
                     <div className="activity-options" ref={usersOptionsRef}>
                         <button
                             type="button"
@@ -1714,6 +1763,29 @@ export default function Users() {
                     onClose={() => setEditError(null)}
                 />
             )}
+
+            <CapacityThresholdDialog
+                level={capacityPrompt?.level}
+                label="Users"
+                count={capacityPrompt?.count ?? users.length}
+                onClose={() => setCapacityPrompt(null)}
+                onOpenCleanup={() => setCapacityCleanupOpen(true)}
+            />
+
+            <CapacityCleanupModal
+                open={capacityCleanupOpen}
+                module="users"
+                label="Users"
+                count={users.length}
+                listedCount={users.length}
+                onClose={() => setCapacityCleanupOpen(false)}
+                onCleaned={async (res) => {
+                    if (res?.status?.current != null) {
+                        setCapacityCount(res.status.current);
+                    }
+                    await refresh();
+                }}
+            />
         </div>
     );
 }

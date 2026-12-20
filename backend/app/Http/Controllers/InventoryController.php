@@ -10,6 +10,7 @@ use App\Models\StockIn;
 use App\Models\Supplier;
 use App\Services\ActivityLogger;
 use App\Services\BrevoMailer;
+use App\Services\CapacityLimitService;
 use App\Services\DefectStockRouter;
 use App\Services\HardwareValidator;
 use App\Services\SkuGenerator;
@@ -73,6 +74,12 @@ class InventoryController extends Controller
         $user = $this->currentUser();
         if (! $user) {
             return response()->json(['message' => 'Authentication required.'], 401);
+        }
+
+        if (! $request->filled('product_id')) {
+            if ($limitResp = CapacityLimitService::limitExceededResponse('products')) {
+                return $limitResp;
+            }
         }
 
         $validated = $request->validate([
@@ -432,6 +439,10 @@ class InventoryController extends Controller
             return response()->json(['message' => 'Authentication required.'], 401);
         }
 
+        if ($limitResp = CapacityLimitService::limitExceededResponse('products')) {
+            return $limitResp;
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255', 'regex:/^[\p{L}\p{N} &\-\/\(\)\.,\'\+"#]+$/u'],
             'sku' => ['nullable', 'string', 'max:50', 'regex:/^[A-Za-z0-9\-_]+$/', Rule::unique('products', 'sku')],
@@ -736,6 +747,16 @@ public function getProducts(Request $request): JsonResponse
                 $query->select('stock_ins.note')
                     ->from('stock_ins')
                     ->whereColumn('stock_ins.product_id', 'products.id')
+                    ->orderByDesc('stock_ins.created_at')
+                    ->orderByDesc('stock_ins.id')
+                    ->limit(1);
+            },
+            'last_po_number' => function ($query) {
+                $query->select('stock_ins.po_number')
+                    ->from('stock_ins')
+                    ->whereColumn('stock_ins.product_id', 'products.id')
+                    ->whereNotNull('stock_ins.po_number')
+                    ->where('stock_ins.po_number', '!=', '')
                     ->orderByDesc('stock_ins.created_at')
                     ->orderByDesc('stock_ins.id')
                     ->limit(1);

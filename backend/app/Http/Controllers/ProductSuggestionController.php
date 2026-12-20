@@ -9,6 +9,7 @@ use App\Services\HardwareValidator;
 use App\Services\SkuGenerator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -110,8 +111,7 @@ class ProductSuggestionController extends Controller
                         return response()->json([
                             'suggestion' => [
                                 'is_hardware'       => false,
-                                'rejection_reason'  => $ai['rejection_reason']
-                                    ?: "\"{$validated['name']}\" is not hardware equipment or construction supply.",
+                                'rejection_reason'  => 'Invalid product name.',
                                 'sku'               => '',
                                 'category'          => '',
                                 'receiving_unit'    => '',
@@ -280,7 +280,7 @@ Product name typed by admin: "{$cleanName}"{$specLine}
 
 Determine:
 1. "is_hardware": boolean — true ONLY if this is a legitimate hardware tool, power tool, construction material, electrical supply, plumbing fitting, fastener, paint/coating/solvent, adhesive/tape/abrasive, lock/door hardware, measuring tool, or workshop/safety equipment (English or Filipino/Tagalog). Return false for food, beverages, clothing, cosmetics, smartphones, toys, pets, groceries, or gibberish.
-2. "rejection_reason": string — empty string "" when is_hardware is true; otherwise a short sentence explaining that only hardware equipment and supplies are allowed.
+2. "rejection_reason": string — empty string "" when is_hardware is true; otherwise "Invalid product name.".
 3. "category": string — {$categoriesLine}
 4. "receiving_unit": string — pick ONE best unit from: {$allowedUnits}.
 5. "spec_value": string — numeric or fractional size only (digits, space, slash, e.g. "18", "2", "1/2", "1 1/2", "40", "4"), matching receiving_unit. Use "1" for single-piece items or "" if none applies.
@@ -787,6 +787,143 @@ PROMPT;
         return response()->json([
             'sample' => $pick,
             'provider' => 'local',
+        ]);
+    }
+
+    /**
+     * AI-powered hardware product name autocomplete suggestions (independent of
+     * existing store inventory). Cached for 24 hours per normalized query so
+     * repeated lookups never consume extra API quota.
+     */
+    public function suggestNames(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        if (! $user) {
+            return response()->json(['message' => 'Authentication required.'], 401);
+        }
+
+        $validated = $request->validate([
+            'query' => ['required', 'string', 'min:2', 'max:40', 'regex:/^[\pL\pN\s\.\-\(\)\/,&#+x"\'°]+$/u'],
+        ]);
+
+        $rawQuery = trim($validated['query']);
+        $normQuery = strtolower(preg_replace('/\s+/', ' ', $rawQuery));
+
+        // Reject obvious non-hardware gibberish before spending any AI call.
+        $letters = preg_replace('/[^a-z]/', '', $normQuery);
+        if (strlen($letters) < 2) {
+            return response()->json(['items' => [], 'cached' => false]);
+        }
+
+        $cacheKey = 'inventory:suggest-names:v1:' . md5($normQuery);
+        $cached = Cache::get($cacheKey);
+        if (is_array($cached) && ! empty($cached)) {
+            return response()->json(['items' => $cached, 'cached' => true]);
+        }
+
+        $allowedUnits = [
+            'piece', 'inch', 'millimeter', 'centimeter', 'meter', 'foot',
+            'kilogram', 'gram', 'ounce', 'liter', 'milliliter', 'gallon',
+            'volt', 'watt', 'gauge', 'box', 'sack', 'bag', 'pack', 'set',
+            'roll', 'bundle', 'can', 'bottle', 'tube', 'sheet',
+        ];
+        $storeCategories = Category::query()->orderBy('name')->pluck('name')->all();
+        $catHint = ! empty($storeCategories)
+            ? 'Prefer one of these store categories when applicable: ' . implode(', ', $storeCategories) . '.'
+            : 'Use a standard hardware store category (e.g. Fasteners, Paints & Coatings, Hand Tools, Power Tools, Plumbing, Electrical, Building Materials).';
+
+        $prompt = "The user is typing \"{$rawQuery}\" into a Philippine hardware store's Receive New Stock product name field.\n"
+            . "Return 5 real-world, distinct hardware/construction product names that match or complete \"{$rawQuery}\".\n"
+            . "Rules:\n"
+            . "- Product name MUST be a clean base product name ONLY (max 40 chars). NEVER include sizes, numbers with units, or packaging dimensions (e.g. say \"Common Wire Nail\", NOT \"Common Wire Nail 2in\"; say \"Latex Paint White\", NOT \"Latex Paint White 4L\").\n"
+            . "- Only return real hardware, construction, electrical, plumbing, paint, tool, or fastener products. If \"{$rawQuery}\" is clearly unrelated to hardware (e.g. food, clothes, gadgets), return an empty items array.\n"
+            . "- {$catHint}\n"
+            . "- unit must be one of: " . implode(', ', $allowedUnits) . ".\n"
+            . "Respond strictly as JSON: {\"items\": [{\"name\": \"...\", \"category\": \"...\", \"unit\": \"...\", \"reorder\": 10}]}";
+
+        $apiKey = (string) config('services.gemini.key', '');
+        $base = rtrim((string) config('services.gemini.base_url', ''), '/');
+        $models = config('services.gemini.models', []);
+        if (is_string($models)) {
+            $models = array_values(array_filter(array_map('trim', explode(',', $models))));
+        }
+
+        $items = [];
+        if ($apiKey !== '' && $base !== '' && ! empty($models)) {
+            foreach ($models as $model) {
+                try {
+                    $response = Http::withToken($apiKey)
+                        ->timeout(8)
+                        ->acceptJson()
+                        ->post("{$base}/chat/completions", [
+                            'model' => $model,
+                            'temperature' => 0.2,
+                            'max_tokens' => 350,
+                            'response_format' => ['type' => 'json_object'],
+                            'messages' => [
+                                ['role' => 'system', 'content' => 'You are a Philippine hardware store catalog assistant. Return strict JSON only.'],
+                                ['role' => 'user', 'content' => $prompt],
+                            ],
+                        ]);
+
+                    if (! $response->successful()) {
+                        continue;
+                    }
+
+                    $content = (string) data_get($response->json(), 'choices.0.message.content', '');
+                    $content = trim(preg_replace('/^```(?:json)?\s*|\s*```$/m', '', $content));
+                    $decoded = json_decode($content, true);
+                    $rawItems = is_array($decoded['items'] ?? null) ? $decoded['items'] : [];
+
+                    $seen = [];
+                    foreach ($rawItems as $entry) {
+                        if (! is_array($entry)) {
+                            continue;
+                        }
+                        $name = trim((string) ($entry['name'] ?? ''));
+                        // Strip any accidental trailing size+unit token (e.g. "2in", "4L", "40kg").
+                        $name = trim((string) preg_replace('/\s+(?:\d+\s+)?\d+(?:\s*\/\s*\d+|\.\d+)?\s*(?:in|mm|cm|m|ft|kg|g|oz|ml|l|gal|v|w|awg|pc|pcs|bx|sck|bag|pk|set|rl|bdl|can|btl|tb|sht)\b\.?$/i', '', $name));
+                        if ($name === '' || mb_strlen($name) > 40) {
+                            continue;
+                        }
+                        $key = strtolower($name);
+                        if (isset($seen[$key])) {
+                            continue;
+                        }
+                        $seen[$key] = true;
+
+                        $unit = strtolower(trim((string) ($entry['unit'] ?? 'piece')));
+                        if (! in_array($unit, $allowedUnits, true)) {
+                            $unit = 'piece';
+                        }
+                        $category = trim((string) ($entry['category'] ?? 'Hardware'));
+                        $reorder = max(1, min(200, (int) ($entry['reorder'] ?? 10)));
+
+                        $items[] = [
+                            'baseName' => $name,
+                            'category' => $category !== '' ? $category : 'Hardware',
+                            'unit' => $unit,
+                            'reorder' => $reorder,
+                        ];
+                        if (count($items) >= 5) {
+                            break;
+                        }
+                    }
+
+                    break;
+                } catch (\Throwable $e) {
+                    Log::debug("AI name suggest fallback ({$model}): " . $e->getMessage());
+                }
+            }
+        }
+
+        if (! empty($items)) {
+            Cache::put($cacheKey, $items, now()->addHours(24));
+        }
+
+        return response()->json([
+            'items' => $items,
+            'cached' => false,
         ]);
     }
 }

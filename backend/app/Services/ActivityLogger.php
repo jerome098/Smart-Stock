@@ -1055,4 +1055,19 @@ class ActivityLogger
             ],
         ]);
     }
+
+    public static function capacityPruned(User $actor, string $moduleLabel, int $deletedCount, int $remainingCount): void
+    {
+        self::log($actor, 'system_capacity_pruned', "Permanently deleted {$deletedCount} old {$moduleLabel} record(s) after backup", [
+            'subject_type' => 'system',
+            'subject_name' => $moduleLabel,
+            'meta' => [
+                'deleted' => $deletedCount,
+                'remaining' => $remainingCount,
+                'changes' => [
+                    ['field' => 'cleanup', 'text' => "Deleted {$deletedCount} record(s); {$remainingCount} remaining"],
+                ],
+            ],
+        ]);
+    }
 }

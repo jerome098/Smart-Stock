@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePageLoadbar } from '../../components/PageLoadbar.jsx';
 import ConfirmDialog from '../../components/ConfirmDialog.jsx';
 import MessageDialog from '../../components/MessageDialog.jsx';
+import { CapacityCleanupModal, CapacityMenuButton } from '../../components/CapacityGuard.jsx';
 import SampleDataModal from '../../components/SampleDataModal.jsx';
 import DevOnly from '../../components/DevOnly.jsx';
 import Alert, { Toast } from '../../components/Feedback.jsx';
 import Modal from '../../components/Modal.jsx';
+import SalesReceiptSlip from '../../components/SalesReceiptSlip.jsx';
 import { del, exportFile, get, post, validationMessages } from '../../lib/api.js';
 import { formatPeso } from '../../lib/format.js';
 import { notifyConnectedNav } from '../../lib/navBadges.js';
@@ -181,6 +183,18 @@ export default function Transactions({ scope = 'admin' }) {
     const [sortBy, setSortBy] = useState(null);
     const [sortDir, setSortDir] = useState(null);
     const [data, setData] = useState(null);
+    const [capacityCount, setCapacityCount] = useState(0);
+    const [capacityCleanupOpen, setCapacityCleanupOpen] = useState(false);
+
+    useEffect(() => {
+        if (isCashier) return;
+        get('/api/system/capacity-status')
+            .then((res) => {
+                const curr = res?.modules?.transactions?.current;
+                if (typeof curr === 'number') setCapacityCount(curr);
+            })
+            .catch(() => {});
+    }, [isCashier, data]);
     const [loading, setLoading] = useState(true);
     const hasLoadedRef = useRef(false);
     usePageLoadbar(loading);
@@ -875,6 +889,13 @@ export default function Transactions({ scope = 'admin' }) {
                         <p className="muted">Completed and refunded sales recorded through the POS.</p>
                     </div>
                     {!isCashier && (
+                        <CapacityMenuButton
+                            label="Transactions"
+                            count={Math.max(capacityCount, Number(data?.total ?? 0))}
+                            onOpenCleanup={() => setCapacityCleanupOpen(true)}
+                        />
+                    )}
+                    {!isCashier && (
                         <div className="activity-options" ref={txnOptionsRef}>
                         <button
                             type="button"
@@ -1045,32 +1066,41 @@ export default function Transactions({ scope = 'admin' }) {
                                             <td className="muted txn-date">{sale.date_relative}</td>
                                             {!isCashier && (
                                                 <td className="text-right actions-cell" onClick={(e) => e.stopPropagation()}>
-                                                    {sale.is_refunded ? (
+                                                    <div className="row-actions-inline">
                                                         <button
                                                             type="button"
-                                                            className="btn btn-danger btn-sm"
-                                                            disabled
+                                                            className="btn btn-primary btn-sm"
+                                                            onClick={() => setViewing(sale)}
                                                         >
-                                                            Refunded
+                                                            Print
                                                         </button>
-                                                    ) : isSaleRefundable(sale) ? (
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-danger btn-sm"
-                                                            onClick={() => openRefundModal(sale)}
-                                                        >
-                                                            Refund
-                                                        </button>
-                                                    ) : (
-                                                        <button
-                                                            type="button"
-                                                            className="btn btn-ghost btn-sm muted"
-                                                            title="Refunds are only valid within 3 days (72 hours) of purchase."
-                                                            onClick={() => openRefundModal(sale)}
-                                                        >
-                                                            Refund Expired
-                                                        </button>
-                                                    )}
+                                                        {sale.is_refunded ? (
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-danger btn-sm"
+                                                                disabled
+                                                            >
+                                                                Refunded
+                                                            </button>
+                                                        ) : isSaleRefundable(sale) ? (
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-danger btn-sm"
+                                                                onClick={() => openRefundModal(sale)}
+                                                            >
+                                                                Refund
+                                                            </button>
+                                                        ) : (
+                                                            <button
+                                                                type="button"
+                                                                className="btn btn-ghost btn-sm muted"
+                                                                title="Refunds are only valid within 3 days (72 hours) of purchase."
+                                                                onClick={() => openRefundModal(sale)}
+                                                            >
+                                                                Refund Expired
+                                                            </button>
+                                                        )}
+                                                    </div>
                                                 </td>
                                             )}
                                         </tr>
@@ -1400,109 +1430,45 @@ export default function Transactions({ scope = 'admin' }) {
 
             {viewing && (
                 <Modal
-                    title={(
-                        <span className="activity-detail-title">
-                            <span className="activity-detail-infoicon" aria-hidden="true">
-                                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                    <circle cx="12" cy="12" r="9" />
-                                    <path d="M12 11v5M12 8h.01" />
-                                </svg>
-                            </span>
-                            Transaction details
+                    title="Receipt details"
+                    titleIcon={
+                        <span className="modal-title-icon" aria-hidden="true">
+                            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M4 3h16v18l-2.5-1.5L15 21l-3-1.5L9 21l-2.5-1.5L4 21V3z" />
+                                <path d="M8 8h8M8 12h8M8 16h5" />
+                            </svg>
                         </span>
-                    )}
-                    className="modal-activity"
-                    ariaLabel="Transaction details"
+                    }
+                    className="modal-receipt"
+                    ariaLabel="Receipt details"
                     noClose
                     onClose={() => setViewing(null)}
                 >
-                    <dl className="activity-detail-list">
-                        <div className="activity-detail-item">
-                            <dt>Receipt</dt>
-                            <dd className="mono">{viewing.receipt_no}</dd>
-                        </div>
-                        <div className="activity-detail-item">
-                            <dt>Type</dt>
-                            <dd>
-                                <span className={`pill ${viewing.channel === 'admin' ? 'pill-info' : 'pill-neutral'}`}>
-                                    {viewing.channel === 'admin' ? 'Admin POS' : 'Cashier POS'}
-                                </span>
-                            </dd>
-                        </div>
-                        <div className="activity-detail-item">
-                            <dt>Payment method</dt>
-                            <dd>{viewing.payment_method === 'gcash' ? 'GCash' : 'Cash'}</dd>
-                        </div>
-                        <div className="activity-detail-item">
-                            <dt>Status</dt>
-                            <dd>
-                                <span className={`pill ${viewing.is_refunded ? 'pill-danger' : 'pill-ok'}`}>
-                                    {viewing.is_refunded ? 'Refunded' : 'Completed'}
-                                </span>
-                                {viewing.is_refunded && viewing.refunded_at ? ` ${viewing.refunded_at}` : ''}
-                            </dd>
-                        </div>
-                        {!viewing.is_refunded && (
-                            <div className="activity-detail-item">
-                                <dt>Refund policy</dt>
-                                <dd>
-                                    {isSaleRefundable(viewing)
-                                        ? 'Eligible (within 3-day / 72-hour policy)'
-                                        : 'Expired (past 3-day / 72-hour refund policy)'}
-                                </dd>
-                            </div>
-                        )}
-                        {viewing.is_refunded && (
-                            <>
-                                <div className="activity-detail-item">
-                                    <dt>Refunded via</dt>
-                                    <dd>{(viewing.refund_method ?? viewing.payment_method) === 'gcash' ? 'GCash' : 'Cash'}</dd>
-                                </div>
-                                {viewing.refund_reason && (
-                                    <div className="activity-detail-item">
-                                        <dt>Reason</dt>
-                                        <dd>{viewing.refund_reason}</dd>
-                                    </div>
-                                )}
-                            </>
-                        )}
-                        <div className="activity-detail-item">
-                            <dt>Name</dt>
-                            <dd>{viewing.cashier_name}</dd>
-                        </div>
-                        <div className="activity-detail-item">
-                            <dt>When</dt>
-                            <dd>{viewing.date}</dd>
-                        </div>
-                        <div className="activity-detail-item">
-                            <dt>Items</dt>
-                            <dd>
-                                <ul className="activity-detail-changes">
-                                    {viewing.items.map((item, index) => (
-                                        <li key={`${item.sku}-${index}`}>
-                                            {highlight(item.product_name, needle)} ({formatPeso(item.unit_price)}) × {item.quantity} = {formatPeso(item.line_total ?? Number(item.unit_price) * Number(item.quantity))}
-                                        </li>
-                                    ))}
-                                </ul>
-                            </dd>
-                        </div>
-                        <div className="activity-detail-item">
-                            <dt>Total</dt>
-                            <dd><strong>{formatPeso(viewing.total_amount)}</strong></dd>
-                        </div>
-                        <div className="activity-detail-item">
-                            <dt>Payment</dt>
-                            <dd>{formatPeso(viewing.payment_amount)}</dd>
-                        </div>
-                        <div className="activity-detail-item">
-                            <dt>Change</dt>
-                            <dd>{formatPeso(viewing.change_amount)}</dd>
-                        </div>
-                    </dl>
-
-                    <div className="modal-actions modal-actions-center">
-                        <button type="button" className="btn btn-ghost" onClick={() => setViewing(null)}>Close</button>
-                    </div>
+                    <SalesReceiptSlip
+                        receiptNumber={viewing.receipt_no}
+                        dateText={viewing.date}
+                        cashierName={viewing.cashier_name}
+                        paymentMethod={viewing.payment_method}
+                        paymentReference={viewing.payment_reference ?? null}
+                        channelLabel={viewing.channel === 'admin' ? 'Admin POS' : 'Cashier POS'}
+                        items={(viewing.items ?? []).map((item) => ({
+                            name: item.product_name,
+                            quantity: item.quantity,
+                            unitPrice: Number(item.unit_price),
+                            lineTotal: Number(item.line_total ?? Number(item.unit_price) * Number(item.quantity)),
+                        }))}
+                        totalAmount={viewing.total_amount}
+                        paymentAmount={viewing.payment_amount}
+                        changeAmount={viewing.change_amount}
+                        refundInfo={viewing.is_refunded ? {
+                            refundedAt: viewing.refunded_at,
+                            method: viewing.refund_method ?? viewing.payment_method,
+                            reason: viewing.refund_reason,
+                        } : null}
+                        closeLabel="Close"
+                        closeVariant="ghost"
+                        onClose={() => setViewing(null)}
+                    />
                 </Modal>
             )}
 
@@ -1812,6 +1778,22 @@ export default function Transactions({ scope = 'admin' }) {
                     title="Cannot refund transaction"
                     description={refundError}
                     onClose={() => setRefundError(null)}
+                />
+            )}
+
+            {!isCashier && (
+                <CapacityCleanupModal
+                    open={capacityCleanupOpen}
+                    module="transactions"
+                    label="Transactions"
+                    count={Math.max(capacityCount, Number(data?.total ?? 0))}
+                    onClose={() => setCapacityCleanupOpen(false)}
+                    onCleaned={async (res) => {
+                        if (res?.status?.current != null) {
+                            setCapacityCount(res.status.current);
+                        }
+                        await refresh();
+                    }}
                 />
             )}
         </div>
