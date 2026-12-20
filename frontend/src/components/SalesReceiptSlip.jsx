@@ -44,8 +44,22 @@ export default function SalesReceiptSlip({
     const padCount = Math.max(0, 4 - items.length);
 
     function handlePrint() {
-        // Use native window.print() styled via @media print in app.css so it is
-        // 100% CSP-safe on Render production (no inline <style> iframe blocked by CSP).
+        // Clone the rendered .receipt-paper directly into document.body so @media print
+        // can hide #root with display:none — 100% CSP-safe on Render and never blank/clipped.
+        const source = document.querySelector('.modal-receipt .receipt-paper');
+        if (!source) {
+            window.print();
+            return;
+        }
+
+        const existing = document.getElementById('smartstock-print-root');
+        if (existing) existing.remove();
+
+        const printRoot = document.createElement('div');
+        printRoot.id = 'smartstock-print-root';
+        printRoot.appendChild(source.cloneNode(true));
+        document.body.appendChild(printRoot);
+
         const prevTitle = document.title;
         document.title = `Sales Receipt ${receiptNumber}`;
         document.body.classList.add('is-printing-receipt');
@@ -53,12 +67,12 @@ export default function SalesReceiptSlip({
         const cleanup = () => {
             document.body.classList.remove('is-printing-receipt');
             document.title = prevTitle;
+            const node = document.getElementById('smartstock-print-root');
+            if (node) node.remove();
             window.removeEventListener('afterprint', cleanup);
         };
         window.addEventListener('afterprint', cleanup);
         window.print();
-        // Fallback cleanup in case afterprint does not fire
-        window.setTimeout(cleanup, 1500);
     }
 
     return (

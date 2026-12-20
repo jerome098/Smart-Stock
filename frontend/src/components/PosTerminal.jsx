@@ -918,6 +918,8 @@ export default function PosTerminal({ channel = 'cashier' }) {
                                         const inactiveLabel = isDefect
                                             ? 'Defect items'
                                             : (item.last_supplier_active === false ? 'Inactive supplier' : 'Deactivated');
+                                        const nameLen = (item.name || '').trim().length;
+                                        const nameSizeClass = nameLen > 40 ? 'is-very-long-name' : nameLen > 28 ? 'is-long-name' : '';
 
                                         return (
                                             <button
@@ -948,7 +950,7 @@ export default function PosTerminal({ channel = 'cashier' }) {
                                                 <header>
                                                     <span className="muted pos-card-category">{item.category || 'Uncategorised'}</span>
                                                 </header>
-                                                <h3>{item.name}</h3>
+                                                <h3 className={`pos-card-name${nameSizeClass ? ` ${nameSizeClass}` : ''}`}>{item.name}</h3>
                                                 <div className="pos-card-meta">
                                                     <span className="mono muted pos-card-sku">{item.sku}</span>
                                                     <span className={`pill ${deactivated || out ? 'pill-danger' : low || allInCart ? 'pill-warn' : 'pill-ok'}`}>
@@ -1193,10 +1195,14 @@ export default function PosTerminal({ channel = 'cashier' }) {
                                                 type="button"
                                                 className="btn btn-primary btn-lg btn-block"
                                                 tabIndex={paymentMode === 'cash' ? 0 : -1}
-                                                disabled={submitting || gcashLoading}
-                                                onClick={handleOpenCheckout}
+                                                disabled={gcashLoading}
+                                                onClick={() => {
+                                                    if (!submitting && !confirmCheckoutOpen) {
+                                                        handleOpenCheckout();
+                                                    }
+                                                }}
                                             >
-                                                {submitting ? 'Processing…' : `Checkout · ${formatPeso(total)}`}
+                                                {`Checkout · ${formatPeso(total)}`}
                                             </button>
                                         </div>
 
@@ -1286,7 +1292,7 @@ export default function PosTerminal({ channel = 'cashier' }) {
                         </span>
                     }
                     noClose
-                    className="modal-detail-wide"
+                    className="modal-confirm-checkout-auto"
                     onClose={() => {
                         if (!submitting) {
                             setConfirmCheckoutOpen(false);
@@ -1324,7 +1330,7 @@ export default function PosTerminal({ channel = 'cashier' }) {
                                         {cart.map((line) => (
                                             <tr key={line.product.id}>
                                                 <td style={{ padding: '6px 8px', whiteSpace: 'nowrap' }}>{line.quantity}</td>
-                                                <td style={{ padding: '6px 8px' }}>{line.product.name}</td>
+                                                <td className="confirm-checkout-item" style={{ padding: '6px 8px' }}>{line.product.name}</td>
                                                 <td style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>{formatPeso(Number(line.product.price))}</td>
                                                 <td style={{ padding: '6px 8px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                                                     <strong>{formatPeso(Math.round(Number(line.product.price) * line.quantity * 100) / 100)}</strong>
