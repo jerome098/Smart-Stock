@@ -73,8 +73,11 @@ class DefaultCashierAccountTest extends TestCase
         $this->assertDatabaseHas('users', ['id' => $defaultCashier->id, 'is_default' => true]);
         $this->assertDatabaseMissing('users', ['id' => $regularCashier->id]);
 
-        // 5. Settings -> Clear All Data keeps both Admin and Default Cashier intact
-        $this->actingAs($admin)->postJson('/api/system/clear-all', [
+        // 5. Settings -> Selective Clear keeps both Admin and Default Cashier intact
+        $this->actingAs($admin)->postJson('/api/system/selective-clear', [
+            'areas' => ['sales'],
+            'review_acknowledged' => true,
+            'final_confirmed' => true,
             'password' => 'Admin123!',
         ])->assertOk();
 
