@@ -88,8 +88,27 @@ export default defineConfig(({ mode }) => {
         ].join('; '),
     };
 
+    // Ensure preview responses (including 404s like /favicon.ico and 304s)
+    // always carry CSP, HSTS, and all security headers — matching nginx's
+    // `add_header ... always;` behavior in production.
+    const previewSecurityHeadersPlugin = {
+        name: 'preview-security-headers',
+        configurePreviewServer(server) {
+            server.middlewares.use((req, res, next) => {
+                if (!req.url || !req.url.startsWith('/api')) {
+                    for (const [header, value] of Object.entries(securityHeaders)) {
+                        if (!res.hasHeader(header)) {
+                            res.setHeader(header, value);
+                        }
+                    }
+                }
+                next();
+            });
+        },
+    };
+
     return {
-        plugins: [react()],
+        plugins: [react(), previewSecurityHeadersPlugin],
         base: '/',
         server: {
             host: 'localhost',
