@@ -15,10 +15,6 @@ permissions:
   checks: read
   statuses: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   auto-merge:
     name: Auto-Merge Safe Dependabot PR
@@ -33,9 +29,7 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Wait for CI checks and merge safe updates
-        if: >-
-          steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-patch'
+        if: steps.metadata.outputs.update-type == 'version-update:semver-minor' || steps.metadata.outputs.update-type == 'version-update:semver-patch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
@@ -52,7 +46,6 @@ jobs:
               exit 0
             fi
 
-            # Exclude this auto-merge check itself to avoid waiting on itself
             OTHER_CHECKS=$(echo "$STATUS_JSON" | jq '[.statusCheckRollup[] | select(.name != "Auto-Merge Safe Dependabot PR")]')
             TOTAL=$(echo "$OTHER_CHECKS" | jq 'length')
             PENDING=$(echo "$OTHER_CHECKS" | jq '[.[] | select(.status != "COMPLETED")] | length')
