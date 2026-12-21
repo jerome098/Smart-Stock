@@ -50,10 +50,10 @@ class SS_112_ExportInventoryReportsTest extends TestCase
                 'reorder_threshold' => 25,
             ]);
 
-        // CSV export endpoint returns text/csv with descriptive filename header
+        // Excel export endpoint returns application/vnd.ms-excel with descriptive .xls filename header
         $csvRes = $this->actingAs($admin)->get('/api/dashboard/transactions/export');
         $csvRes->assertOk();
-        $this->assertStringContainsString('text/csv', (string) $csvRes->headers->get('Content-Type'));
-        $this->assertStringContainsString('.csv', (string) $csvRes->headers->get('Content-Disposition'));
+        $this->assertStringContainsString('application/vnd.ms-excel', (string) $csvRes->headers->get('Content-Type'));
+        $this->assertStringContainsString('.xls', (string) $csvRes->headers->get('Content-Disposition'));
     }
 }

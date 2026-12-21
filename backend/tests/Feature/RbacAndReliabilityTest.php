@@ -128,7 +128,12 @@ class RbacAndReliabilityTest extends TestCase
             ['POST', '/api/suppliers', ['name' => 'Unauthorized Supplier']],
             ['POST', '/api/categories', ['name' => 'Unauthorized Category']],
             ['POST', '/api/backups/run', []],
-            ['POST', '/api/system/clear-all', ['password' => 'Cashier123!']],
+            ['POST', '/api/system/selective-clear', [
+                'areas' => ['sales'],
+                'review_acknowledged' => true,
+                'final_confirmed' => true,
+                'password' => 'Cashier123!',
+            ]],
             ['DELETE', '/api/activity/recent?actions=sale_completed', []],
         ];
 

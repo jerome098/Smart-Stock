@@ -26,7 +26,7 @@ class SS_217_UsersActivityFeedTest extends TestCase
             'is_active' => true,
         ]);
 
-        $secretCreate = 'UniqueSecretCreate99';
+        $secretCreate = 'UniqueSecretCreate99!';
 
         $created = $this->actingAs($admin)->postJson('/api/users', [
             'name' => 'Audit Target',
@@ -46,8 +46,10 @@ class SS_217_UsersActivityFeedTest extends TestCase
             'role' => 'cashier',
         ])->assertOk();
 
-        $this->actingAs($admin)->postJson("/api/users/{$userId}/deactivate")->assertOk();
+        // Reactivate an inactive user, then deactivate (deletes when unreferenced)
+        User::whereKey($userId)->update(['is_active' => false]);
         $this->actingAs($admin)->postJson("/api/users/{$userId}/activate")->assertOk();
+        $this->actingAs($admin)->postJson("/api/users/{$userId}/deactivate")->assertOk();
 
         $feed = $this->actingAs($admin)->getJson(
             '/api/activity/recent?limit=20&actions=user_created,user_updated,user_deactivated,user_reactivated'

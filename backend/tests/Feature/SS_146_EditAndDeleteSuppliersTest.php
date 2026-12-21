@@ -49,10 +49,10 @@ class SS_146_EditAndDeleteSuppliersTest extends TestCase
             'email' => 'sales@flowline.ph',
         ]);
 
-        // Delete/archive supplier
+        // Delete/archive supplier (soft-deactivates supplier)
         $this->actingAs($admin)->deleteJson("/api/suppliers/{$supplier->id}")
             ->assertOk();
 
-        $this->assertNull($supplier->fresh());
+        $this->assertFalse((bool) $supplier->fresh()->is_active);
     }
 }
