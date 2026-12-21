@@ -91,11 +91,14 @@ class NoDuplicateEntryTest extends TestCase
 
         $catRes = $this->actingAs($admin)->postJson('/api/categories', [
             'name' => 'hand tools',
+            'description' => 'Manual tools duplicate',
         ]);
         $catRes->assertStatus(422)->assertJsonValidationErrors(['name']);
 
         $supRes = $this->actingAs($admin)->postJson('/api/suppliers', [
             'name' => 'metro steel supply',
+            'contact_person' => 'Juan Dela Cruz',
+            'phone' => '0917-555-0199',
             'email' => 'SALES@METROSTEEL.PH',
         ]);
         $supRes->assertStatus(422)->assertJsonValidationErrors(['name', 'email']);
