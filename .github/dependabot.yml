@@ -1,34 +1,61 @@
 version: 2
 updates:
-  # Backend PHP / Laravel dependencies
+  # Backend PHP / Laravel dependencies (grouped safe minor & patch updates only)
   - package-ecosystem: "composer"
     directory: "/backend"
     target-branch: "develop"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
+      interval: "monthly"
+    open-pull-requests-limit: 1
+    groups:
+      backend-safe-updates:
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     labels:
       - "dependencies"
       - "backend"
 
-  # Frontend React / Vite dependencies
+  # Frontend React / Vite dependencies (grouped safe minor & patch updates only)
   - package-ecosystem: "npm"
     directory: "/frontend"
     target-branch: "develop"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
+      interval: "monthly"
+    open-pull-requests-limit: 1
+    groups:
+      frontend-safe-updates:
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     labels:
       - "dependencies"
       - "frontend"
 
-  # GitHub Actions workflows
+  # GitHub Actions workflows (grouped safe minor & patch updates only)
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "develop"
     schedule:
-      interval: "weekly"
-    open-pull-requests-limit: 5
+      interval: "monthly"
+    open-pull-requests-limit: 1
+    groups:
+      actions-safe-updates:
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
     labels:
       - "dependencies"
       - "ci"
