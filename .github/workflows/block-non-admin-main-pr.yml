@@ -11,18 +11,23 @@ on:
 
 permissions:
   pull-requests: write
+  contents: write
 
 jobs:
   close-non-admin-pr:
     if: github.event.pull_request.state == 'open' && github.event.pull_request.user.login != 'jerome098'
     runs-on: ubuntu-latest
     steps:
-      - name: Comment and close non-admin PR
+      - name: Comment, close non-admin PR, and clean up temporary patch branch
         uses: actions/github-script@v7
         with:
           script: |
-            const prNumber = context.payload.pull_request.number;
-            const author = context.payload.pull_request.user.login;
+            const pr = context.payload.pull_request;
+            const prNumber = pr.number;
+            const author = pr.user.login;
+            const headRef = pr.head.ref;
+            const isSameRepo = pr.head.repo && pr.head.repo.full_name === `${context.repo.owner}/${context.repo.repo}`;
+            const isTempPatchBranch = /-patch-\d+$/.test(headRef);
 
             await github.rest.issues.createComment({
               owner: context.repo.owner,
@@ -37,3 +42,15 @@ jobs:
               pull_number: prNumber,
               state: 'closed'
             });
+
+            if (isSameRepo && isTempPatchBranch && headRef !== 'main' && headRef !== 'develop') {
+              try {
+                await github.rest.git.deleteRef({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  ref: `heads/${headRef}`
+                });
+              } catch (err) {
+                core.info(`Could not delete branch ${headRef}: ${err.message}`);
+              }
+            }
