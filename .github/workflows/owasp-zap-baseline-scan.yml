@@ -4,8 +4,8 @@ on:
   push:
     branches: [ develop, main ]
   schedule:
-    # Weekly every Monday at 05:00 AM Manila time (Sunday 21:00 UTC)
-    - cron: '0 21 * * 0'
+    # Daily at 05:00 AM Manila time (21:00 UTC)
+    - cron: '0 21 * * *'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
