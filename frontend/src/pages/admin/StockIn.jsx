@@ -3420,11 +3420,14 @@ export default function StockIn() {
                                     </span>
                                     <input
                                         type="text"
-                                        className="input"
+                                        className="input mono"
                                         maxLength={50}
                                         placeholder="e.g. PO-2026-001"
                                         value={addStockForm.po_number}
-                                        onChange={(event) => setAddStockForm((c) => ({ ...c, po_number: event.target.value }))}
+                                        onChange={(event) => setAddStockForm((c) => ({
+                                            ...c,
+                                            po_number: formatPoNumberInput(event.target.value, c.po_number),
+                                        }))}
                                     />
                                 </div>
                             </div>
