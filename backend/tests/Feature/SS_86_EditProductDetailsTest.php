@@ -48,10 +48,11 @@ class SS_86_EditProductDetailsTest extends TestCase
             'receiving_unit' => 'piece',
         ])->assertOk();
 
+        // SKU is immutable once a product exists (panel recommendation)
         $this->actingAs($admin)->getJson('/api/inventory/products')
             ->assertOk()
             ->assertJsonPath('0.name', 'Paint Brush 3in')
-            ->assertJsonPath('0.sku', 'PAI-BRU-3IN')
+            ->assertJsonPath('0.sku', 'PAI-BRU-2IN')
             ->assertJsonPath('0.reorder_threshold', 12);
     }
 }
