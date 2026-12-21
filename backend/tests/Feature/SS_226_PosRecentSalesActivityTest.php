@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\ActivityLog;
 use App\Models\Product;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -65,9 +66,12 @@ class SS_226_PosRecentSalesActivityTest extends TestCase
         $this->actingAs($cashier)->getJson('/api/activity/recent?actions=sale_completed')
             ->assertStatus(403);
 
-        // Admin sees both sales in the POS recent sales activity feed
+        // Admin recent activity feed is scoped to the signed-in user (1 admin sale),
+        // while Audit Logs retains both Admin and Cashier sales (2 total)
         $this->actingAs($admin)->getJson('/api/activity/recent?limit=12&actions=sale_completed')
             ->assertOk()
-            ->assertJsonCount(2);
+            ->assertJsonCount(1);
+
+        $this->assertSame(2, ActivityLog::where('action', 'sale_completed')->count());
     }
 }
