@@ -215,7 +215,8 @@ class BrevoNotificationsTest extends TestCase
         $this->actingAs($admin)->postJson('/api/inventory/adjust', [
             'product_id' => $product->id,
             'reason' => 'correction',
-            'delta' => -1,
+            'reason_note' => 'Physical inventory count correction',
+            'delta' => 1,
         ])->assertOk();
 
         Http::assertSentCount(1);
@@ -224,7 +225,8 @@ class BrevoNotificationsTest extends TestCase
         $this->actingAs($admin)->postJson('/api/inventory/adjust', [
             'product_id' => $product->id,
             'reason' => 'correction',
-            'delta' => -1,
+            'reason_note' => 'Second physical inventory count correction',
+            'delta' => 1,
         ])->assertOk();
 
         Http::assertSentCount(1);
@@ -247,25 +249,25 @@ class BrevoNotificationsTest extends TestCase
             'is_active' => true,
         ]);
 
-        // 1st failed attempt: no email alert yet, no countdown warning yet
+        // 1st failed attempt: no email alert yet, shows remaining attempts (tier 0 = 3 attempts)
         $this->postJson('/api/auth/login', [
             'username' => 'secadmin',
             'password' => 'WrongPassword999!',
         ])->assertStatus(401)
             ->assertJsonPath('failed_attempts', 1)
-            ->assertJsonPath('remaining_attempts', 4)
-            ->assertJsonPath('show_attempt_warning', false)
+            ->assertJsonPath('remaining_attempts', 2)
+            ->assertJsonPath('show_attempt_warning', true)
             ->assertJsonPath('attempt_window_minutes', 3);
 
         Http::assertNothingSent();
 
-        // 2nd consecutive failed attempt within 3 minutes triggers the suspicious login alert & countdown
+        // 2nd consecutive failed attempt within 3 minutes triggers the suspicious login alert
         $this->postJson('/api/auth/login', [
             'username' => 'secadmin',
             'password' => 'WrongPassword999!',
         ])->assertStatus(401)
             ->assertJsonPath('failed_attempts', 2)
-            ->assertJsonPath('remaining_attempts', 3)
+            ->assertJsonPath('remaining_attempts', 1)
             ->assertJsonPath('show_attempt_warning', true)
             ->assertJsonPath('attempt_window_minutes', 3);
 
@@ -275,35 +277,16 @@ class BrevoNotificationsTest extends TestCase
             return str_contains((string) ($body['subject'] ?? ''), 'Repeated Failed Sign-In Attempts');
         });
 
-        // 3rd & 4th consecutive failed attempts update remaining count without spamming Brevo (15-min cooldown)
-        $this->postJson('/api/auth/login', [
-            'username' => 'secadmin',
-            'password' => 'WrongPassword999!',
-        ])->assertStatus(401)
-            ->assertJsonPath('failed_attempts', 3)
-            ->assertJsonPath('remaining_attempts', 2)
-            ->assertJsonPath('show_attempt_warning', true);
-
-        $this->postJson('/api/auth/login', [
-            'username' => 'secadmin',
-            'password' => 'WrongPassword999!',
-        ])->assertStatus(401)
-            ->assertJsonPath('failed_attempts', 4)
-            ->assertJsonPath('remaining_attempts', 1)
-            ->assertJsonPath('show_attempt_warning', true);
-
-        Http::assertSentCount(1);
-
-        // 5th consecutive failed attempt locks the account for 1 hour and emails a password reset link
+        // 3rd consecutive failed attempt locks the account for 15 minutes (tier 0) and emails a password reset link
         $lockedRes = $this->postJson('/api/auth/login', [
             'username' => 'secadmin',
             'password' => 'WrongPassword999!',
         ])->assertStatus(429)
             ->assertJsonPath('locked', true)
             ->assertJsonPath('just_locked', true)
-            ->assertJsonPath('lockout_minutes', 60);
+            ->assertJsonPath('lockout_minutes', 15);
 
-        $this->assertGreaterThan(3500, (int) $lockedRes->json('retry_after'));
+        $this->assertGreaterThan(800, (int) $lockedRes->json('retry_after'));
         Http::assertSentCount(2);
 
         $resetToken = null;
@@ -311,7 +294,7 @@ class BrevoNotificationsTest extends TestCase
             $body = $request->data();
             $subject = (string) ($body['subject'] ?? '');
             $text = (string) ($body['textContent'] ?? '');
-            if (! str_contains($subject, 'Account Locked for 1 hour')) {
+            if (! str_contains($subject, 'Account Locked for 15 minutes')) {
                 return false;
             }
             if (preg_match('/reset-password\?token=([A-Za-z0-9]+)/', $text, $matches)) {
