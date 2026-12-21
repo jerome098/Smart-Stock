@@ -9,6 +9,8 @@ on:
 
 jobs:
   postman-tests:
+    # GitHub hides Actions secrets on Dependabot PRs; postman-tests still runs on push after merge.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
 
     steps:
