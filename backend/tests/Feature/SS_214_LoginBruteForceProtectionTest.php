@@ -30,12 +30,12 @@ class SS_214_LoginBruteForceProtectionTest extends TestCase
         // Same 401 message for unknown username vs wrong password
         $unknown = $this->postJson('/api/auth/login', [
             'username' => 'nobodyhere999',
-            'password' => 'WrongPass',
+            'password' => 'WrongPass1!',
         ])->assertStatus(401);
 
         $wrongPw = $this->postJson('/api/auth/login', [
             'username' => 'targetuser',
-            'password' => 'WrongPass',
+            'password' => 'WrongPass1!',
         ])->assertStatus(401);
 
         $this->assertSame($unknown->json('message'), $wrongPw->json('message'));
@@ -45,7 +45,7 @@ class SS_214_LoginBruteForceProtectionTest extends TestCase
         for ($i = 0; $i < 8; $i++) {
             $res = $this->postJson('/api/auth/login', [
                 'username' => 'brutetestuser',
-                'password' => 'BadPass',
+                'password' => 'BadPass123!',
             ]);
             if ($res->getStatusCode() === 429) {
                 $hitLockout = true;
