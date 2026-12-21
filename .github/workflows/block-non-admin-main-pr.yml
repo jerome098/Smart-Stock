@@ -1,0 +1,39 @@
+name: Block Non-Admin PRs to Main
+
+on:
+  pull_request_target:
+    branches:
+      - main
+    types:
+      - opened
+      - reopened
+      - edited
+
+permissions:
+  pull-requests: write
+
+jobs:
+  close-non-admin-pr:
+    if: github.event.pull_request.state == 'open' && github.event.pull_request.user.login != 'jerome098'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comment and close non-admin PR
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = context.payload.pull_request.number;
+            const author = context.payload.pull_request.user.login;
+
+            await github.rest.issues.createComment({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              body: `Hi @${author}, only the repository admin (@jerome098) is allowed to open or merge Pull Requests into \`main\`. Please target \`develop\` instead. This PR has been closed automatically.`
+            });
+
+            await github.rest.pulls.update({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+              state: 'closed'
+            });
