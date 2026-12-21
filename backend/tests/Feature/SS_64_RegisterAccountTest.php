@@ -31,8 +31,8 @@ class SS_64_RegisterAccountTest extends TestCase
             'username' => 'msantos',
             'email' => 'msantos@gmail.com',
             'role' => 'cashier',
-            'password' => 'Pass1234',
-            'password_confirmation' => 'Pass1234',
+            'password' => 'Pass1234!',
+            'password_confirmation' => 'Pass1234!',
         ])->assertStatus(201)
             ->assertJsonPath('user.username', 'msantos')
             ->assertJsonPath('user.role', 'cashier');
@@ -50,8 +50,8 @@ class SS_64_RegisterAccountTest extends TestCase
             'username' => 'msantos',
             'email' => 'msantos2@gmail.com',
             'role' => 'cashier',
-            'password' => 'Pass1234',
-            'password_confirmation' => 'Pass1234',
+            'password' => 'Pass1234!',
+            'password_confirmation' => 'Pass1234!',
         ])->assertStatus(422)->assertJsonValidationErrors(['username']);
 
         // Duplicate email -> 422
@@ -60,8 +60,8 @@ class SS_64_RegisterAccountTest extends TestCase
             'username' => 'msantos3',
             'email' => 'msantos@gmail.com',
             'role' => 'cashier',
-            'password' => 'Pass1234',
-            'password_confirmation' => 'Pass1234',
+            'password' => 'Pass1234!',
+            'password_confirmation' => 'Pass1234!',
         ])->assertStatus(422)->assertJsonValidationErrors(['email']);
     }
 
@@ -81,8 +81,8 @@ class SS_64_RegisterAccountTest extends TestCase
             'username' => 'msantos',
             'email' => 'msantos@example.com',
             'role' => 'cashier',
-            'password' => 'Pass1234',
-            'password_confirmation' => 'Pass1234',
+            'password' => 'Pass1234!',
+            'password_confirmation' => 'Pass1234!',
         ])->assertStatus(422)->assertJsonValidationErrors(['email']);
     }
 
@@ -102,18 +102,25 @@ class SS_64_RegisterAccountTest extends TestCase
             'username' => 'msantos',
             'email' => 'msantos@gmail.com',
             'role' => 'cashier',
-            'password' => 'TempPass123',
-            'password_confirmation' => 'TempPass123',
+            'password' => 'TempPass123!',
+            'password_confirmation' => 'TempPass123!',
         ])->assertCreated();
 
         $userId = $created->json('user.id');
 
         $this->postJson("/api/users/{$userId}/activate")->assertStatus(422);
 
+        // Clear all cached test auth guards before logging in as the new pending cashier
+        auth()->forgetGuards();
+        auth()->shouldUse('web');
+        auth()->guard('web')->logout();
+
         $this->postJson('/api/auth/login', [
             'username' => 'msantos',
-            'password' => 'TempPass123',
+            'password' => 'TempPass123!',
         ])->assertOk()->assertJsonPath('user.password_setup_pending', true);
+
+        auth()->forgetGuards();
 
         $this->putJson('/api/account', ['name' => 'Maria Santos'])->assertStatus(423);
 
