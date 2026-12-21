@@ -1,0 +1,65 @@
+name: OWASP ZAP Baseline Security Scan
+
+on:
+  push:
+    branches: [ develop, main ]
+  schedule:
+    # Weekly every Monday at 09:00 AM Manila time (01:00 UTC)
+    - cron: '0 1 * * 1'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  zap-baseline-scan:
+    name: OWASP ZAP Baseline Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Select environment URL from branch
+        id: target
+        run: |
+          if [ "${{ github.ref_name }}" = "develop" ]; then
+            echo "env_name=staging" >> "$GITHUB_OUTPUT"
+            echo "url=https://smart-stock-staging.onrender.com" >> "$GITHUB_OUTPUT"
+          else
+            echo "env_name=production" >> "$GITHUB_OUTPUT"
+            echo "url=https://smart-stock-yz7c.onrender.com" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wake up Render service before scanning
+        run: |
+          echo "Waking up ${{ steps.target.outputs.env_name }} (${{ steps.target.outputs.url }})..."
+          for i in $(seq 1 24); do
+            STATUS=$(curl -s -o /dev/null -w "%{http_code}" "${{ steps.target.outputs.url }}/up" || true)
+            echo "Attempt #${i}: HTTP ${STATUS}"
+            if [ "$STATUS" = "200" ]; then
+              echo "Service is awake!"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "Proceeding with scan after warm-up attempts."
+
+      - name: Run OWASP ZAP Baseline Scan (passive)
+        uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: ${{ steps.target.outputs.url }}
+          allow_issue_writing: false
+          fail_action: false
+
+      - name: Upload OWASP ZAP scan reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: owasp-zap-report-${{ steps.target.outputs.env_name }}
+          path: |
+            report_html.html
+            report_md.md
+            report_json.json
+          retention-days: 30
+          if-no-files-found: ignore
