@@ -46,6 +46,7 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate
+          mkdir -p tests/Unit
 
       - name: Run PHPUnit test suite
         run: php artisan test
