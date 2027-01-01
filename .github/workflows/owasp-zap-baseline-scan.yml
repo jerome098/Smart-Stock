@@ -46,7 +46,7 @@ jobs:
           echo "Proceeding with scan after warm-up attempts."
 
       - name: Run OWASP ZAP Baseline Scan (passive)
-        uses: zaproxy/action-baseline@v0.14.0
+        uses: zaproxy/action-baseline@v0.15.0
         with:
           target: ${{ steps.target.outputs.url }}
           allow_issue_writing: false
